@@ -1,23 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import {
-  ActivityIndicator,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import MessageBubble from './MessageBubble';
+import TypingIndicator from './TypingIndicator';
+import PromptInputBar from './PromptInputBar';
+import DownloadBanner from './DownloadBanner';
 import { useAssistant } from '../llm/useAssistant';
 import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { PERSONAS } from '../personas';
 import { buildGroundingContext, needsLiveGrounding } from '../search/grounding';
 import { ChatMessage } from '../types';
+
+const AnimatedFlatList = Animated.FlatList<ChatMessage>;
 
 export default function ChatScreen() {
   const activePersonaId = useSettingsStore((s) => s.activePersonaId);
@@ -41,7 +37,10 @@ export default function ChatScreen() {
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [waitingForFirstToken, setWaitingForFirstToken] = useState(false);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
+  const listRef = useRef<React.ElementRef<typeof AnimatedFlatList>>(null);
 
   useEffect(() => {
     setGroundingOn(persona.prefersGrounding);
@@ -59,14 +58,20 @@ export default function ChatScreen() {
     [isReady, sending, input]
   );
 
+  const scrollToEnd = () => {
+    requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+  };
+
   const handleSend = async () => {
     if (!thread || !sendMessage) return;
     const text = input.trim();
     if (!text) return;
     setInput('');
     setSending(true);
+    setWaitingForFirstToken(true);
 
     addMessage(thread.id, { role: 'user', content: text });
+    scrollToEnd();
 
     try {
       let promptText = text;
@@ -92,11 +97,14 @@ export default function ChatScreen() {
         content: '',
         citations,
       });
+      setStreamingMessageId(assistantMsgId);
 
       let accumulated = '';
       await sendMessage(promptText, (token) => {
+        if (waitingForFirstToken) setWaitingForFirstToken(false);
         accumulated += token;
         updateMessageContent(thread.id, assistantMsgId, accumulated);
+        scrollToEnd();
       });
     } catch (e) {
       addMessage(thread.id, {
@@ -105,62 +113,56 @@ export default function ChatScreen() {
       });
     } finally {
       setSending(false);
+      setWaitingForFirstToken(false);
+      setStreamingMessageId(null);
+      scrollToEnd();
     }
   };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
+      <Animated.View entering={FadeIn.duration(200)} style={styles.header}>
         <Text style={styles.headerTitle}>{persona.label}</Text>
         <Text style={styles.headerSubtitle}>{catalogModel.label}</Text>
-      </View>
+      </Animated.View>
 
       {!isReady && !error && (
-        <View style={styles.banner}>
-          <ActivityIndicator size="small" />
-          <Text style={styles.bannerText}>
-            {downloadProgress < 1
+        <DownloadBanner
+          label={
+            downloadProgress < 1
               ? `Downloading ${catalogModel.label}… ${Math.round(downloadProgress * 100)}%`
-              : 'Loading model…'}
-          </Text>
-        </View>
+              : 'Loading model…'
+          }
+          progress={downloadProgress}
+        />
       )}
-      {!!error && (
-        <View style={[styles.banner, styles.bannerError]}>
-          <Text style={styles.bannerText}>Model error: {error.message}</Text>
-        </View>
-      )}
+      {!!error && <DownloadBanner label={`Model error: ${error.message}`} progress={0} isError />}
 
-      <FlatList
+      <AnimatedFlatList
+        ref={listRef}
         data={messages}
         keyExtractor={(m) => m.id}
-        renderItem={({ item }) => <MessageBubble message={item} />}
+        renderItem={({ item }) => (
+          <MessageBubble message={item} isStreaming={item.id === streamingMessageId} />
+        )}
         contentContainerStyle={styles.messages}
+        onContentSizeChange={scrollToEnd}
+        ListFooterComponent={waitingForFirstToken ? <TypingIndicator /> : null}
       />
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.inputRow}>
-          <Pressable
-            style={[styles.groundingToggle, groundingOn && styles.groundingToggleOn]}
-            onPress={() => setGroundingOn((v) => !v)}
-          >
-            <Text style={styles.groundingToggleText}>🌐</Text>
-          </Pressable>
-          <TextInput
-            style={styles.input}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Ask anything…"
-            multiline
-          />
-          <Pressable
-            style={[styles.sendButton, !canSend && styles.sendButtonDisabled]}
-            disabled={!canSend}
-            onPress={handleSend}
-          >
-            <Text style={styles.sendButtonText}>Send</Text>
-          </Pressable>
-        </View>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
+      >
+        <PromptInputBar
+          value={input}
+          onChangeText={setInput}
+          onSubmit={handleSend}
+          canSend={canSend}
+          busy={sending}
+          groundingOn={groundingOn}
+          onToggleGrounding={() => setGroundingOn((v) => !v)}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -176,51 +178,5 @@ const styles = StyleSheet.create({
   },
   headerTitle: { fontSize: 17, fontWeight: '700' },
   headerSubtitle: { fontSize: 12, color: '#888', marginTop: 2 },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: '#fef3c7',
-  },
-  bannerError: { backgroundColor: '#fee2e2' },
-  bannerText: { fontSize: 12, color: '#333' },
   messages: { paddingVertical: 12, flexGrow: 1 },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#ddd',
-  },
-  groundingToggle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#f0f0f0',
-  },
-  groundingToggleOn: { backgroundColor: '#dbeafe' },
-  groundingToggleText: { fontSize: 18 },
-  input: {
-    flex: 1,
-    maxHeight: 120,
-    backgroundColor: '#f0f0f0',
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    fontSize: 15,
-  },
-  sendButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 18,
-    backgroundColor: '#2563eb',
-  },
-  sendButtonDisabled: { backgroundColor: '#93c5fd' },
-  sendButtonText: { color: '#fff', fontWeight: '600' },
 });

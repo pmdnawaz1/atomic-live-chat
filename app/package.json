@@ -14,7 +14,9 @@
     "react-native": "0.86.3",
     "react-native-blob-util": "^0.24.11",
     "react-native-executorch": "^0.10.1",
+    "react-native-markdown-display": "^7.0.2",
     "react-native-mmkv": "^4.3.2",
+    "react-native-reanimated": "^4.5.5",
     "react-native-safe-area-context": "^5.9.1",
     "react-native-screens": "^4.27.0",
     "react-native-webview": "^14.0.1",
@@ -35,7 +37,11 @@
   },
   "private": true,
   "react-native-executorch": {
-    "backends": ["xnnpack"],
-    "features": ["llm"]
+    "backends": [
+      "xnnpack"
+    ],
+    "features": [
+      "llm"
+    ]
   }
 }
