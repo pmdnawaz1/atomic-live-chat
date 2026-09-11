@@ -149,7 +149,7 @@ function ThreadRow({
   onDelete: () => void;
 }) {
   const persona = PERSONAS[thread.personaId];
-  const lastMessage = thread.messages[thread.messages.length - 1];
+  const lastMessage = thread.activeLeafId ? thread.nodes[thread.activeLeafId] : undefined;
 
   return (
     <Swipeable

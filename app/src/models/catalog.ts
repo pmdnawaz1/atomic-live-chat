@@ -14,6 +14,15 @@ export interface CatalogModel {
   config: LLMModel;
   /** Personas this model is the recommended default for. */
   recommendedFor: PersonaId[];
+  /**
+   * A conservative, practical token budget for this app's context meter —
+   * not a hard architectural limit reported by the library or an enforced
+   * cutoff. These models can technically address larger nominal context
+   * windows, but mobile KV-cache memory is the real constraint; treat this
+   * as an advisory soft budget until real-device testing tells us better
+   * numbers for each model/platform combination.
+   */
+  practicalContextTokens: number;
 }
 
 /**
@@ -33,6 +42,7 @@ export const MODEL_CATALOG: CatalogModel[] = [
     recommendedRamGb: 3,
     config: executorchModels.llm.LFM2_5_1_2B.DEFAULT,
     recommendedFor: ['general'],
+    practicalContextTokens: 4096,
   },
   {
     id: 'gemma4_e2b',
@@ -44,6 +54,7 @@ export const MODEL_CATALOG: CatalogModel[] = [
     recommendedRamGb: 4,
     config: executorchModels.llm.GEMMA4_E2B.DEFAULT,
     recommendedFor: ['grammar', 'health'],
+    practicalContextTokens: 4096,
   },
   {
     id: 'phi4_mini',
@@ -55,6 +66,7 @@ export const MODEL_CATALOG: CatalogModel[] = [
     recommendedRamGb: 6,
     config: executorchModels.llm.PHI4_MINI.DEFAULT,
     recommendedFor: ['philosophy', 'psychological'],
+    practicalContextTokens: 4096,
   },
 ];
 

@@ -47,6 +47,9 @@ function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => 
       onPressIn={tap.onPressIn}
       onPressOut={tap.onPressOut}
       hitSlop={6}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: active }}
+      accessibilityLabel="Ground answer with live web search"
     >
       <Text style={styles.groundingToggleText}>🌐</Text>
     </AnimatedPressable>
@@ -86,6 +89,8 @@ function SendButton({
         }}
         onPressIn={tap.onPressIn}
         onPressOut={tap.onPressOut}
+        accessibilityRole="button"
+        accessibilityLabel="Stop generating"
       >
         <View style={styles.stopIcon} />
       </AnimatedPressable>
@@ -102,6 +107,9 @@ function SendButton({
       }}
       onPressIn={tap.onPressIn}
       onPressOut={tap.onPressOut}
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
+      accessibilityState={{ disabled }}
     >
       <Text style={styles.sendArrow}>↑</Text>
     </AnimatedPressable>

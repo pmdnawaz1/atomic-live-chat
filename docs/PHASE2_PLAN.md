@@ -254,15 +254,35 @@ encryption.
 
 Recommended order, each step buildable/testable independently:
 
-1. **P0 batch**: normalize message state → branching data model → edit/
-   regenerate rebuilt on top of it with version nav → context meter/real
-   token counts → streaming throttle + memoization → accessibility labels.
-2. **P1 batch**: export, local notifications, background downloads,
+1. ~~**P0 batch**~~ — **Done.**
+   - Branching data model (`ChatThread.nodes`/`rootIds`/`activeLeafId` tree,
+     `src/store/messageTree.ts`, a v1→v2 migration for existing flat-array
+     threads).
+   - Edit/regenerate rebuilt on the tree: `ChatConversation` (owns the
+     remount/"does the session need reseeding" decision) +
+     `AssistantSession` (the actual chat UI, remounted per "epoch" only on a
+     real branch jump — normal back-and-forth reuses one live session).
+   - Version nav (`‹1/2›`) on any message with siblings, in `MessageBubble`.
+   - `ContextMeter` — real token counts via `useTokenizer`, shown in the
+     chat header (advisory budget, not an enforced cutoff — see the note on
+     `practicalContextTokens` in `models/catalog.ts`).
+   - Streaming throttle (batch token flushes to ~15/sec instead of per-token)
+     + `MessageBubble` memoized with a content-based comparator, so a
+     streaming reply no longer re-renders/re-parses every bubble in the list.
+   - Accessibility labels on every icon-only control (☰, ✎, 🌐, send/stop,
+     version-nav arrows, code-block copy).
+2. **P1 batch** (next): export, local notifications, background downloads,
    markdown editor niceties, FlashList swap, MMKV encryption for sensitive
    personas, quick persona/model switcher.
 3. **P2 / stretch**: canvas/artifact panel, background-finish-generation,
    scheduled model-update checks.
 
-Say the word and I'll start on the P0 batch — that's the one that changes
-the data model, so it's the one worth locking in before more UI gets built
-on top of the current flat-array assumption.
+**Known gap from the P0 pass:** `practicalContextTokens` (4096 for all three
+catalog models) is a placeholder conservative estimate, not a verified
+number — it needs correcting against real on-device KV-cache limits once
+this runs on an actual phone. The edit/regenerate/version-nav remount
+mechanics are logically sound but, like the rest of the LLM wiring, still
+execution-unverified (no simulator in this environment) — first real device
+run should specifically exercise: editing a message, regenerating a reply,
+and flipping between versions, since those are the newest and most
+structurally involved code paths.

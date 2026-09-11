@@ -11,7 +11,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { ChatMessage } from '../types';
+import { MessageNode } from '../types';
 import { useTheme, Theme } from '../theme';
 
 function StreamingCursor({ color }: { color: string }) {
@@ -44,7 +44,7 @@ function CodeBlock({ content, language, theme }: { content: string; language?: s
     <View style={[styles.codeBlock, { backgroundColor: theme.bgCode }]}>
       <View style={styles.codeHeader}>
         <Text style={styles.codeLang}>{language || 'code'}</Text>
-        <Pressable onPress={copy} hitSlop={8}>
+        <Pressable onPress={copy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy code">
           <Text style={styles.codeCopy}>{copied ? 'Copied ✓' : 'Copy'}</Text>
         </Pressable>
       </View>
@@ -53,15 +53,75 @@ function CodeBlock({ content, language, theme }: { content: string; language?: s
   );
 }
 
-export default function MessageBubble({
+function VersionNav({
+  index,
+  count,
+  onPrev,
+  onNext,
+  isUser,
+}: {
+  index: number;
+  count: number;
+  onPrev: () => void;
+  onNext: () => void;
+  isUser: boolean;
+}) {
+  const theme = useTheme();
+  return (
+    <View style={[styles.versionNav, isUser ? styles.versionNavUser : styles.versionNavAssistant]}>
+      <Pressable
+        onPress={onPrev}
+        disabled={index === 0}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Previous version"
+      >
+        <Text style={[styles.versionNavArrow, { color: index === 0 ? theme.textMuted : theme.accent }]}>
+          ‹
+        </Text>
+      </Pressable>
+      <Text style={[styles.versionNavLabel, { color: theme.textMuted }]}>
+        {index + 1}/{count}
+      </Text>
+      <Pressable
+        onPress={onNext}
+        disabled={index === count - 1}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel="Next version"
+      >
+        <Text
+          style={[
+            styles.versionNavArrow,
+            { color: index === count - 1 ? theme.textMuted : theme.accent },
+          ]}
+        >
+          ›
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+interface MessageBubbleProps {
+  message: MessageNode;
+  isStreaming?: boolean;
+  onLongPress?: () => void;
+  versionIndex?: number;
+  versionCount?: number;
+  onPrevVersion?: () => void;
+  onNextVersion?: () => void;
+}
+
+function MessageBubble({
   message,
   isStreaming = false,
   onLongPress,
-}: {
-  message: ChatMessage;
-  isStreaming?: boolean;
-  onLongPress?: () => void;
-}) {
+  versionIndex,
+  versionCount,
+  onPrevVersion,
+  onNextVersion,
+}: MessageBubbleProps) {
   const theme = useTheme();
   const isUser = message.role === 'user';
 
@@ -87,48 +147,79 @@ export default function MessageBubble({
       entering={FadeInDown.duration(220).springify().damping(18)}
       style={[styles.row, isUser ? styles.rowUser : styles.rowAssistant]}
     >
-      <Pressable
-        onLongPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          onLongPress?.();
-        }}
-        delayLongPress={280}
-        style={[
-          styles.bubble,
-          { backgroundColor: isUser ? theme.bgBubbleUser : theme.bgBubbleAssistant },
-        ]}
-      >
-        {isUser ? (
-          <Text style={styles.textUser}>{message.content}</Text>
-        ) : (
-          <View style={styles.assistantContent}>
-            <Markdown style={markdownStyles(theme)} rules={markdownRules}>
-              {message.content || ' '}
-            </Markdown>
-            {isStreaming && <StreamingCursor color={theme.text} />}
-          </View>
+      <View style={isUser ? styles.columnUser : styles.columnAssistant}>
+        <Pressable
+          onLongPress={onLongPress}
+          delayLongPress={280}
+          accessibilityRole="button"
+          accessibilityLabel={`${isUser ? 'Your' : 'Assistant'} message. Long-press for actions.`}
+          style={[
+            styles.bubble,
+            { backgroundColor: isUser ? theme.bgBubbleUser : theme.bgBubbleAssistant },
+          ]}
+        >
+          {isUser ? (
+            <Text style={styles.textUser}>{message.content}</Text>
+          ) : (
+            <View style={styles.assistantContent}>
+              <Markdown style={markdownStyles(theme)} rules={markdownRules}>
+                {message.content || ' '}
+              </Markdown>
+              {isStreaming && <StreamingCursor color={theme.text} />}
+            </View>
+          )}
+          {!!message.citations?.length && (
+            <View style={styles.citations}>
+              {message.citations.map((c, i) => (
+                <Pressable
+                  key={c.url + i}
+                  onPress={() => Linking.openURL(c.url)}
+                  accessibilityRole="link"
+                  accessibilityLabel={`Source ${i + 1}: ${c.title}`}
+                >
+                  <Text style={[styles.citation, { color: theme.accent }]} numberOfLines={1}>
+                    [{i + 1}] {c.title}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </Pressable>
+        {versionIndex !== undefined && versionCount !== undefined && onPrevVersion && onNextVersion && (
+          <VersionNav
+            index={versionIndex}
+            count={versionCount}
+            onPrev={onPrevVersion}
+            onNext={onNextVersion}
+            isUser={isUser}
+          />
         )}
-        {!!message.citations?.length && (
-          <View style={styles.citations}>
-            {message.citations.map((c, i) => (
-              <Pressable key={c.url + i} onPress={() => Linking.openURL(c.url)}>
-                <Text style={[styles.citation, { color: theme.accent }]} numberOfLines={1}>
-                  [{i + 1}] {c.title}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-      </Pressable>
+      </View>
     </Animated.View>
   );
 }
+
+function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
+  return (
+    prev.message === next.message &&
+    prev.isStreaming === next.isStreaming &&
+    prev.versionIndex === next.versionIndex &&
+    prev.versionCount === next.versionCount
+  );
+}
+
+// Streaming updates one node's content ~15x/sec; without this memoization
+// every bubble in the list would re-render (and re-parse its markdown) on
+// every flush instead of just the one actually changing.
+export default React.memo(MessageBubble, areEqual);
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: 12, marginVertical: 4, flexDirection: 'row' },
   rowUser: { justifyContent: 'flex-end' },
   rowAssistant: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '85%', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
+  columnUser: { maxWidth: '85%', alignItems: 'flex-end' },
+  columnAssistant: { maxWidth: '85%', alignItems: 'flex-start' },
+  bubble: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10 },
   textUser: { color: '#fff', fontSize: 15, lineHeight: 21 },
   assistantContent: { flexDirection: 'row', alignItems: 'flex-end', flexWrap: 'wrap' },
   cursor: {
@@ -157,6 +248,11 @@ const styles = StyleSheet.create({
     fontSize: 13,
     padding: 10,
   },
+  versionNav: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, paddingHorizontal: 4 },
+  versionNavUser: { justifyContent: 'flex-end' },
+  versionNavAssistant: { justifyContent: 'flex-start' },
+  versionNavArrow: { fontSize: 16, fontWeight: '700', paddingHorizontal: 4 },
+  versionNavLabel: { fontSize: 11 },
 });
 
 const markdownStyles = (theme: Theme) => ({

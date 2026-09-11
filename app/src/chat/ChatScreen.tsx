@@ -5,25 +5,12 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import ChatConversation from './ChatConversation';
 import ChatHistoryPanel from './ChatHistoryPanel';
+import ContextMeter from './ContextMeter';
 import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { PERSONAS } from '../personas';
 import { getModelById } from '../models/catalog';
 import { useTheme } from '../theme';
-import { SeedMessage } from '../llm/useAssistant';
-
-interface SessionState {
-  epoch: number;
-  seed: SeedMessage[];
-  autoSend?: string;
-  prefillInput?: string;
-}
-
-function seedFromMessages(messages: { role: string; content: string }[]): SeedMessage[] {
-  return messages
-    .filter((m) => m.role === 'user' || m.role === 'assistant')
-    .map((m) => ({ role: m.role as 'user' | 'assistant', content: m.content }));
-}
 
 export default function ChatScreen() {
   const theme = useTheme();
@@ -42,16 +29,9 @@ export default function ChatScreen() {
   const model = getModelById(activeModelId);
 
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [session, setSession] = useState<SessionState>({ epoch: 0, seed: [] });
 
   useEffect(() => {
-    if (!activeThreadId) {
-      createThread(activePersonaId, activeModelId);
-      return;
-    }
-    // A different thread became active (app start, or picked from history):
-    // reseed a fresh session from that thread's saved messages.
-    setSession((s) => ({ epoch: s.epoch + 1, seed: seedFromMessages(thread?.messages ?? []) }));
+    if (!activeThreadId) createThread(activePersonaId, activeModelId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThreadId]);
 
@@ -72,6 +52,8 @@ export default function ChatScreen() {
             setHistoryOpen(true);
           }}
           hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Chat history"
         >
           <Text style={styles.menuIcon}>☰</Text>
         </Pressable>
@@ -80,6 +62,7 @@ export default function ChatScreen() {
             {persona.emoji} {persona.label}
           </Text>
           <Text style={[styles.headerSubtitle, { color: theme.textMuted }]}>{model?.label}</Text>
+          <ContextMeter threadId={thread.id} />
         </View>
         <Pressable
           style={styles.newChatIconButton}
@@ -88,24 +71,18 @@ export default function ChatScreen() {
             createThread(activePersonaId, activeModelId);
           }}
           hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="New chat"
         >
           <Text style={styles.menuIcon}>✎</Text>
         </Pressable>
       </Animated.View>
 
       <ChatConversation
-        key={`${thread.id}:${session.epoch}`}
+        key={thread.id}
         threadId={thread.id}
-        personaId={thread.personaId}
-        modelId={thread.modelId}
-        seedMessages={session.seed}
-        autoSend={session.autoSend}
-        prefillInput={session.prefillInput}
         searchProviderId={searchProviderId}
         apiKey={apiKeys[searchProviderId]}
-        onRequestResession={({ seed, autoSend, prefillInput }) =>
-          setSession((s) => ({ epoch: s.epoch + 1, seed, autoSend, prefillInput }))
-        }
       />
 
       <ChatHistoryPanel
