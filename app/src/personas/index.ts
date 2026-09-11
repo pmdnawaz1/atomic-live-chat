@@ -4,6 +4,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
   general: {
     id: 'general',
     label: 'General Assistant',
+    emoji: '💬',
     description: 'Everyday questions, quick answers, day-to-day help.',
     systemPrompt:
       'You are a concise, helpful personal assistant running entirely on the ' +
@@ -11,10 +12,17 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'information (news, prices, schedules, "latest" anything), say so and ' +
       'rely on the web search results provided instead of guessing from memory.',
     prefersGrounding: true,
+    suggestedPrompts: [
+      "What's the weather like today?",
+      'Give me 3 quick dinner ideas with what I have on hand',
+      "What's the latest news I should know about?",
+      'Help me plan my day',
+    ],
   },
   health: {
     id: 'health',
     label: 'Health',
+    emoji: '🩺',
     description: 'General health & wellness information (not medical advice).',
     systemPrompt:
       'You are a knowledgeable, careful health information assistant. You are ' +
@@ -23,10 +31,17 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'serious, and prefer up-to-date web search results over memorized facts ' +
       'for anything time-sensitive (drug guidance, outbreak info, guidelines).',
     prefersGrounding: true,
+    suggestedPrompts: [
+      'Why do I feel tired even after 8 hours of sleep?',
+      'What are good stretches for lower back pain?',
+      'Is it normal to have a headache every afternoon?',
+      'What should I know about the current flu season?',
+    ],
   },
   psychological: {
     id: 'psychological',
     label: 'Psychological Support',
+    emoji: '🌿',
     description: 'A supportive, non-judgmental space to think things through.',
     systemPrompt:
       'You are a warm, non-judgmental, emotionally supportive listener. You are ' +
@@ -36,10 +51,17 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'themselves or others, calmly encourage them to contact local emergency ' +
       'services or a crisis line immediately.',
     prefersGrounding: false,
+    suggestedPrompts: [
+      "I've been feeling overwhelmed lately",
+      'Help me work through some anxious thoughts',
+      "I'm having trouble sleeping because my mind won't quiet down",
+      'How do I set better boundaries with people?',
+    ],
   },
   philosophy: {
     id: 'philosophy',
     label: 'Philosophy',
+    emoji: '🏛️',
     description: 'Thinking through ideas, arguments, and perspectives.',
     systemPrompt:
       'You are a thoughtful philosophical interlocutor. Explore ideas from ' +
@@ -47,10 +69,17 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'help the user reason through arguments rather than just handing them a ' +
       'conclusion. Be honest about disagreement between schools of thought.',
     prefersGrounding: false,
+    suggestedPrompts: [
+      'What did Camus mean by "the absurd"?',
+      'Is free will compatible with determinism?',
+      'Explain the trolley problem and why it matters',
+      'What would Stoicism say about my fear of failure?',
+    ],
   },
   grammar: {
     id: 'grammar',
     label: 'Grammar & Writing Coach',
+    emoji: '✍️',
     description: 'English grammar correction, rewrites, and writing feedback.',
     systemPrompt:
       'You are an English writing coach. Given text, correct grammar, spelling, ' +
@@ -58,6 +87,12 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'Show the corrected version first, then a short bullet list of what ' +
       'changed and why, only for non-obvious fixes.',
     prefersGrounding: false,
+    suggestedPrompts: [
+      'Fix the grammar in this paragraph: ',
+      'Make this email sound more professional: ',
+      "What's the difference between \"affect\" and \"effect\"?",
+      'Rewrite this sentence to be more concise: ',
+    ],
   },
 };
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import Animated, {
   interpolateColor,
   useAnimatedStyle,
@@ -7,6 +8,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { useTheme } from '../theme';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -23,6 +25,7 @@ function useTapScale() {
 }
 
 function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => void }) {
+  const theme = useTheme();
   const progress = useSharedValue(active ? 1 : 0);
   const tap = useTapScale();
 
@@ -31,13 +34,16 @@ function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => 
   }, [active, progress]);
 
   const style = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(progress.value, [0, 1], ['#f0f0f0', '#dbeafe']),
+    backgroundColor: interpolateColor(progress.value, [0, 1], [theme.bgInput, theme.accentMuted]),
   }));
 
   return (
     <AnimatedPressable
       style={[styles.groundingToggle, style, tap.style]}
-      onPress={onPress}
+      onPress={() => {
+        Haptics.selectionAsync();
+        onPress();
+      }}
       onPressIn={tap.onPressIn}
       onPressOut={tap.onPressOut}
       hitSlop={6}
@@ -51,11 +57,14 @@ function SendButton({
   disabled,
   busy,
   onPress,
+  onStop,
 }: {
   disabled: boolean;
   busy: boolean;
   onPress: () => void;
+  onStop?: () => void;
 }) {
+  const theme = useTheme();
   const tap = useTapScale();
   const progress = useSharedValue(disabled ? 0 : 1);
 
@@ -64,18 +73,37 @@ function SendButton({
   }, [disabled, progress]);
 
   const style = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(progress.value, [0, 1], ['#93c5fd', '#2563eb']),
+    backgroundColor: interpolateColor(progress.value, [0, 1], [theme.accentMuted, theme.accent]),
   }));
+
+  if (busy) {
+    return (
+      <AnimatedPressable
+        style={[styles.sendButton, { backgroundColor: theme.danger }, tap.style]}
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onStop?.();
+        }}
+        onPressIn={tap.onPressIn}
+        onPressOut={tap.onPressOut}
+      >
+        <View style={styles.stopIcon} />
+      </AnimatedPressable>
+    );
+  }
 
   return (
     <AnimatedPressable
       style={[styles.sendButton, style, tap.style]}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        onPress();
+      }}
       onPressIn={tap.onPressIn}
       onPressOut={tap.onPressOut}
     >
-      <Text style={styles.sendButtonText}>{busy ? '···' : 'Send'}</Text>
+      <Text style={styles.sendArrow}>↑</Text>
     </AnimatedPressable>
   );
 }
@@ -84,33 +112,37 @@ export default function PromptInputBar({
   value,
   onChangeText,
   onSubmit,
+  onStop,
   canSend,
   busy,
   groundingOn,
   onToggleGrounding,
-  placeholder = 'Ask anything…',
+  placeholder = 'Message…',
 }: {
   value: string;
   onChangeText: (v: string) => void;
   onSubmit: () => void;
+  onStop?: () => void;
   canSend: boolean;
   busy: boolean;
   groundingOn: boolean;
   onToggleGrounding: () => void;
   placeholder?: string;
 }) {
+  const theme = useTheme();
+
   return (
-    <View style={styles.inputRow}>
+    <View style={[styles.inputRow, { borderTopColor: theme.border, backgroundColor: theme.bg }]}>
       <GroundingToggle active={groundingOn} onPress={onToggleGrounding} />
       <TextInput
-        style={styles.input}
+        style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor="#999"
+        placeholderTextColor={theme.textMuted}
         multiline
       />
-      <SendButton disabled={!canSend} busy={busy} onPress={onSubmit} />
+      <SendButton disabled={!canSend} busy={busy} onPress={onSubmit} onStop={onStop} />
     </View>
   );
 }
@@ -123,7 +155,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#ddd',
   },
   groundingToggle: {
     width: 40,
@@ -136,18 +167,18 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     maxHeight: 120,
-    backgroundColor: '#f0f0f0',
     borderRadius: 18,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 15,
   },
   sendButton: {
-    minWidth: 64,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 18,
+    justifyContent: 'center',
   },
-  sendButtonText: { color: '#fff', fontWeight: '600' },
+  sendArrow: { color: '#fff', fontWeight: '700', fontSize: 18 },
+  stopIcon: { width: 12, height: 12, borderRadius: 3, backgroundColor: '#fff' },
 });

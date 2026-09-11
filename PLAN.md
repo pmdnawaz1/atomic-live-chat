@@ -156,8 +156,14 @@ fallback path if they want something outside this list.
 4. ~~**In-app browser**~~ — WebView + address bar + back/forward/reload. **Done** (basic; no multi-tab yet).
 5. **Search + RAG** — DuckDuckGo (keyless) + Brave/Tavily (user key) providers, page-fetch + readability extraction, grounded-answer prompt assembly with citations. **Done**, needs real-device validation (DuckDuckGo HTML scraping is inherently fragile — see README).
 6. ~~**Personas**~~ — general / health / psychological / philosophy / grammar system prompts + settings switcher. **Done.**
-7. **Polish** — offline handling, error states, theming, multi-tab browser, model storage management. **Not started.**
-8. **Native builds** — `expo prebuild` + a real dev-client build on both platforms to actually exercise ExecuTorch inference end-to-end. **Not started** (this sandbox can install JS deps but can't run an iOS/Android simulator).
+7. ~~**Polish pass** (ChatGPT/Claude-grade UX)~~ — chat history drawer (search,
+   swipe-to-delete), suggested-prompt chips on empty chat, message actions
+   (copy / edit & resend / regenerate / delete-from-here), stop-generating,
+   markdown rendering with copyable code blocks, haptics throughout, full
+   dark-mode theming across every screen. **Done**, see Status below for the
+   one part that needed real engineering care (edit/regenerate).
+8. **Model manager** — catalog/picker UI exists; download progress banner exists; still needs: storage/free-space UI, delete-to-free-space, background-download resilience testing.
+9. **Native builds** — `expo prebuild` + a real dev-client build on both platforms to actually exercise ExecuTorch inference end-to-end. **Not started** (this sandbox can install JS deps but can't run an iOS/Android simulator).
 
 ### Status (this pass)
 
@@ -169,11 +175,22 @@ yet execution-verified — first real task after this is `npx expo prebuild`
 + `npx expo run:ios` / `run:android` on a machine that can run them, then
 fixing whatever the first real run turns up.
 
+**On "Edit & resend" / "Regenerate":** `react-native-executorch`'s chat
+session is stateful (it keeps its own KV-cache-backed history internally) and
+its `sendMessage()` API only appends new turns — there's no "rewrite history"
+or "redo last turn" primitive. Editing or regenerating a message therefore
+remounts the whole conversation component (via a changing React `key`) with
+a freshly-seeded session built from the truncated history up to that point,
+then (for regenerate) auto-resends the original user turn once the new
+session is ready. This is logically sound but has real-world unknowns
+(remount timing, re-prefill latency on-device) that only a real-device test
+will surface — worth extra attention on first run.
+
 ---
 
 ## 7. Decisions Locked
 
-- **Model catalog:** LFM2.5 1.2B (default), Gemma 3 4B (writing/grammar), Phi-4-mini 3.8B (reasoning/philosophy/psychology). See §4.
+- **Model catalog:** LFM2.5 1.2B (default), Gemma 4 e2b (writing/grammar), Phi-4-mini 3.8B (reasoning/philosophy/psychology). See §4.
 - **Search:** no backend of ours in the loop at all. Default is a keyless, on-device DuckDuckGo HTML lookup; users may optionally add their own Brave/Tavily key in Settings. Our server (when it exists) only ever holds account/user data — never chat content or search traffic.
 
 ## 8. Open Questions

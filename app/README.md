@@ -63,8 +63,18 @@ committed to this repo.
   page (there's no official free web-search API). It's the zero-setup
   default; if it becomes unreliable, add your own Brave/Tavily key in
   Settings for a more robust source.
-- `react-native-worklets`'s Babel plugin is required in `babel.config.js` for
-  ExecuTorch's background-thread generation — don't remove it.
+- `react-native-reanimated` (used for the chat animations — message entry,
+  streaming cursor, animated buttons, the history drawer) and
+  `react-native-executorch` both depend on `react-native-worklets`.
+  `babel-preset-expo` auto-detects `react-native-worklets` and injects its
+  Babel plugin itself — do **not** also add `react-native-worklets/plugin` to
+  `babel.config.js` manually, it'll run twice.
+- Reanimated 4.6+ wants `react-native-worklets@0.12.x`, but Expo SDK 57's
+  `expo-modules-core` pins worklets to `^0.10.0`. We're on
+  `react-native-reanimated@4.5.5` + `react-native-worklets@0.10.4`, which
+  satisfies both that and `react-native-executorch`'s
+  `>=0.10.0 <0.13.0` peer range. Don't bump reanimated past the 4.5.x line
+  without also checking expo-modules-core's worklets peer range.
 - `package.json` has a `"react-native-executorch": { "backends": ["xnnpack"], "features": ["llm"] }`
   block. Without it, `react-native-executorch`'s postinstall step downloads
   native binaries for *every* backend (CoreML, MLX, Vulkan) and *every*

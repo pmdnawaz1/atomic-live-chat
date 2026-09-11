@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 import { WebView, WebViewNavigation, WebViewProps } from 'react-native-webview';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { useTheme } from '../theme';
 
 // react-native-webview 14.x types WebView as a plain FunctionComponent
 // without RefAttributes, which React 19's/TS's JSX ref checking rejects
@@ -37,6 +39,7 @@ function normalizeUrl(input: string): string {
 }
 
 export default function BrowserScreen() {
+  const theme = useTheme();
   const webviewRef = useRef<WebViewInstance>(null);
   const [addressInput, setAddressInput] = useState(HOME_URL);
   const [currentUrl, setCurrentUrl] = useState(HOME_URL);
@@ -57,11 +60,11 @@ export default function BrowserScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.addressBar}>
+        <View style={[styles.addressBar, { borderBottomColor: theme.border }]}>
           <TextInput
-            style={styles.addressInput}
+            style={[styles.addressInput, { backgroundColor: theme.bgInput, color: theme.text }]}
             value={addressInput}
             onChangeText={setAddressInput}
             onSubmitEditing={navigate}
@@ -70,8 +73,15 @@ export default function BrowserScreen() {
             keyboardType="url"
             returnKeyType="go"
             placeholder="Search or enter a URL"
+            placeholderTextColor={theme.textMuted}
           />
-          <Pressable style={styles.goButton} onPress={navigate}>
+          <Pressable
+            style={[styles.goButton, { backgroundColor: theme.accent }]}
+            onPress={() => {
+              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              navigate();
+            }}
+          >
             <Text style={styles.goButtonText}>Go</Text>
           </Pressable>
         </View>
@@ -84,23 +94,31 @@ export default function BrowserScreen() {
         style={styles.webview}
       />
 
-      <View style={styles.toolbar}>
+      <View style={[styles.toolbar, { borderTopColor: theme.border }]}>
         <Pressable
           style={styles.toolbarButton}
           disabled={!canGoBack}
           onPress={() => webviewRef.current?.goBack()}
         >
-          <Text style={[styles.toolbarText, !canGoBack && styles.disabled]}>◀ Back</Text>
+          <Text style={[styles.toolbarText, { color: canGoBack ? theme.accent : theme.textMuted }]}>
+            ◀ Back
+          </Text>
         </Pressable>
         <Pressable
           style={styles.toolbarButton}
           disabled={!canGoForward}
           onPress={() => webviewRef.current?.goForward()}
         >
-          <Text style={[styles.toolbarText, !canGoForward && styles.disabled]}>Forward ▶</Text>
+          <Text
+            style={[styles.toolbarText, { color: canGoForward ? theme.accent : theme.textMuted }]}
+          >
+            Forward ▶
+          </Text>
         </Pressable>
         <Pressable style={styles.toolbarButton} onPress={() => webviewRef.current?.reload()}>
-          <Text style={styles.toolbarText}>{loading ? '…' : '⟳ Reload'}</Text>
+          <Text style={[styles.toolbarText, { color: theme.accent }]}>
+            {loading ? '…' : '⟳ Reload'}
+          </Text>
         </Pressable>
       </View>
     </SafeAreaView>
@@ -108,7 +126,7 @@ export default function BrowserScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
+  container: { flex: 1 },
   addressBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -116,11 +134,9 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     gap: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#ddd',
   },
   addressInput: {
     flex: 1,
-    backgroundColor: '#f0f0f0',
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 8,
@@ -129,7 +145,6 @@ const styles = StyleSheet.create({
   goButton: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    backgroundColor: '#2563eb',
     borderRadius: 8,
   },
   goButtonText: { color: '#fff', fontWeight: '600' },
@@ -139,9 +154,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#ddd',
   },
   toolbarButton: { paddingHorizontal: 12, paddingVertical: 6 },
-  toolbarText: { fontSize: 15, color: '#2563eb' },
-  disabled: { color: '#bbb' },
+  toolbarText: { fontSize: 15 },
 });

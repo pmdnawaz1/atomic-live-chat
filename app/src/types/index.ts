@@ -8,10 +8,13 @@ export type PersonaId =
 export interface Persona {
   id: PersonaId;
   label: string;
+  emoji: string;
   description: string;
   systemPrompt: string;
   /** Whether this persona should lean on live web search by default. */
   prefersGrounding: boolean;
+  /** Tap-to-send starter prompts shown on an empty chat for this persona. */
+  suggestedPrompts: string[];
 }
 
 export interface ModelCatalogEntry {

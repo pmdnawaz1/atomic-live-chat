@@ -13,6 +13,8 @@ interface ChatState {
   createThread: (personaId: PersonaId, modelId: string) => string;
   addMessage: (threadId: string, message: Omit<ChatMessage, 'id' | 'createdAt'>) => string;
   updateMessageContent: (threadId: string, messageId: string, content: string) => void;
+  /** Removes `fromMessageId` and every message after it (for edit/regenerate). */
+  removeMessagesFrom: (threadId: string, fromMessageId: string) => void;
   setActiveThread: (threadId: string | null) => void;
   deleteThread: (threadId: string) => void;
 }
@@ -70,6 +72,17 @@ export const useChatStore = create<ChatState>()(
                 }
               : t
           ),
+        }));
+      },
+
+      removeMessagesFrom: (threadId, fromMessageId) => {
+        set((state) => ({
+          threads: state.threads.map((t) => {
+            if (t.id !== threadId) return t;
+            const index = t.messages.findIndex((m) => m.id === fromMessageId);
+            if (index === -1) return t;
+            return { ...t, messages: t.messages.slice(0, index) };
+          }),
         }));
       },
 
