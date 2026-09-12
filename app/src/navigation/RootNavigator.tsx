@@ -1,0 +1,53 @@
+import React from 'react';
+import { Text } from 'react-native';
+import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import ChatScreen from '../chat/ChatScreen';
+import BrowserScreen from '../browser/BrowserScreen';
+import ModelsScreen from '../models/ModelsScreen';
+import SettingsScreen from '../settings/SettingsScreen';
+import { useTheme } from '../theme';
+
+const Tab = createBottomTabNavigator();
+
+const TAB_ICONS: Record<string, string> = {
+  Chat: '💬',
+  Browser: '🌐',
+  Models: '🧠',
+  Settings: '⚙️',
+};
+
+export default function RootNavigator() {
+  const theme = useTheme();
+
+  const navTheme = {
+    ...(theme.scheme === 'dark' ? DarkTheme : DefaultTheme),
+    colors: {
+      ...(theme.scheme === 'dark' ? DarkTheme.colors : DefaultTheme.colors),
+      background: theme.bg,
+      card: theme.bgElevated,
+      border: theme.border,
+      text: theme.text,
+      primary: theme.accent,
+    },
+  };
+
+  return (
+    <NavigationContainer theme={navTheme}>
+      <Tab.Navigator
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          tabBarActiveTintColor: theme.accent,
+          tabBarInactiveTintColor: theme.textMuted,
+          tabBarStyle: { backgroundColor: theme.bgElevated, borderTopColor: theme.border },
+          tabBarIcon: () => <Text style={{ fontSize: 20 }}>{TAB_ICONS[route.name]}</Text>,
+        })}
+      >
+        <Tab.Screen name="Chat" component={ChatScreen} />
+        <Tab.Screen name="Browser" component={BrowserScreen} />
+        <Tab.Screen name="Models" component={ModelsScreen} />
+        <Tab.Screen name="Settings" component={SettingsScreen} />
+      </Tab.Navigator>
+    </NavigationContainer>
+  );
+}

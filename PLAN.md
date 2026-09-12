@@ -31,14 +31,14 @@ needing a bigger model or a server.
 │  personas)     │  reader-mode extract)  │  local models)   │
 ├───────────────┴───────────────────────┴──────────────────┤
 │                  Orchestration Layer (JS/TS)              │
-│  - Query planner: "does this need live web data?"         │
-│  - Search provider abstraction (SearXNG / Brave / Tavily) │
+│  - Freshness heuristic: "does this need live web data?"    │
+│  - Search provider abstraction (DuckDuckGo / Brave/Tavily) │
 │  - Page fetch + readability extraction + chunking          │
 │  - Prompt assembly (persona + retrieved context + history) │
 ├─────────────────────────────────────────────────────────┤
 │                 On-Device Inference Layer                 │
 │  Primary:  react-native-executorch (Meta ExecuTorch)      │
-│            → Core ML (iOS) / QNN / XNNPACK (Android)      │
+│            → Core ML/MLX (iOS), XNNPACK/Vulkan (Android)  │
 │  Fallback: llama.rn (llama.cpp bindings) for GGUF models  │
 │            not yet supported by ExecuTorch                │
 └─────────────────────────────────────────────────────────┘
@@ -49,6 +49,15 @@ developer experience and hardware acceleration (Core ML on iOS, XNNPACK/QNN
 on Android) for the models we're targeting. `llama.rn` is kept as a fallback
 so any GGUF model from Hugging Face can still be loaded if a user wants a
 model outside the curated catalog.
+
+**No search backend of ours in the loop.** Web search calls go straight from
+the phone to the search provider — never through our own server. Default is
+a keyless, on-device DuckDuckGo HTML lookup (no API key, no account, no
+infra for us to run). Users can optionally add their own Brave Search or
+Tavily API key in Settings for higher-quality/more-reliable results — that
+call still goes device → provider directly, never through us. The only data
+that ever touches our own backend is account/user data (registration, sync
+settings) — never chat content or search traffic.
 
 **Models are never committed to git.** GGUF/.pte weights are hundreds of MB
 to a few GB — wrong for a repo. Instead the app ships a `models.json`
@@ -72,7 +81,7 @@ controls.
 | In-app browser | `react-native-webview` | Full custom tab UI instead of shelling out to Safari/Chrome |
 | Content extraction | Mozilla Readability (ported, runs in a hidden WebView/JS context) | Turn raw HTML into clean text for the model's context window |
 | Local storage | MMKV (chat history/settings) + filesystem (model weights) | Fast KV store + raw file storage for large binaries |
-| Search providers | SearXNG (default, free/self-hostable), Brave Search API & Tavily (optional, user-supplied key) | No official free DuckDuckGo API exists; SearXNG needs no key and has no query cap when self-hosted |
+| Search providers | Client-side search, called directly from the phone — no backend of ours in the loop. Default: keyless DuckDuckGo HTML lookup done on-device. Optional: user pastes their own Brave Search / Tavily API key in Settings for better quality/reliability | Zero server to run or pay for; we never proxy or see search traffic. The only thing that ever touches our own server is account/user data (registration, sync settings) — nothing content-related |
 
 ---
 
@@ -91,70 +100,100 @@ controls.
 
 ---
 
-## 4. Candidate Small LLMs — for your approval
+## 4. Initial Model Catalog (approved)
 
 All are open-weight, run at Q4_K_M/int4 quantization, and fit the
-"install-on-phone" bar. Proposed as two tiers:
+"install-on-phone" bar. One model per need, so the picker isn't overwhelming
+on day one — more can be added to `models.json` later without any app update
+(it's just a manifest, no code change needed to add a model).
 
-### Tier A — Default / broad compatibility (any modern phone, 3–4GB+ RAM)
-
-| Model | Params | Maker | License | Strength | Notes |
+| Model | Params | Maker | License | Role | Notes |
 |---|---|---|---|---|---|
-| **LFM2.5** | 1.2B | Liquid AI | Open | Fast general assistant | Current default model in the ExecuTorch RN Hugging Face collection; interactive speed on any 2024+ flagship |
-| **SmolLM2** | 1.7B | Hugging Face | Apache 2.0 | Fastest, lowest resource | Great for quick grammar fixes, short daily-use answers |
-| **Gemma 3** | 1B | Google | Gemma license | Runs on old/low-RAM (4GB) phones | Safety net for budget devices |
+| **LFM2.5 1.2B** | 1.2B | Liquid AI | Open | Fast default | Runs at interactive speed on any 2024+ phone; used unless the user picks otherwise |
+| **Gemma 4 (e2b)** | ~2B effective | Google | Gemma license | Balanced / writing & grammar | Recommended for the Grammar/Writing persona and general daily use. (Google's RN-ExecuTorch-ready export is "e2b", not a 4B text-only build — see implementation note below) |
+| **Phi-4-mini** | 3.8B | Microsoft | MIT | Reasoning depth | Recommended for Philosophy / Psychological-support personas where depth matters more than speed |
 
-### Tier B — Higher quality (flagship phones, 6–8GB+ RAM)
+All three are pulled straight from `react-native-executorch`'s own verified
+model registry (`software-mansion/react-native-executorch-*` on Hugging
+Face) via `models.llm.<NAME>.DEFAULT` — the library resolves the right
+backend variant (XNNPACK/CoreML/MLX/Vulkan) per platform automatically, and
+handles download/caching/checksum itself. No separate `models.json` manifest
+was needed once we standardized on ExecuTorch as the primary engine.
 
-| Model | Params | Maker | License | Strength | Notes |
-|---|---|---|---|---|---|
-| **Gemma 3** | 4B | Google | Gemma license | Balanced default, good writing/grammar | Recommended "main" model if RAM allows |
-| **Phi-4-mini** | 3.8B | Microsoft | MIT | Best reasoning depth | Good fit for philosophical/psychological discussion |
-| **Qwen3** | 1.7B (or 4B) | Alibaba | Apache 2.0 | Best multilingual | Good if non-English users matter |
-| **Llama 3.2** | 3B | Meta | Llama license | Best tool-calling / broadest app compatibility | Workhorse general model |
-
-**Question for you:** approve/trim this list (e.g. drop Qwen3 if multilingual
-isn't a priority, drop Phi-4-mini if MIT/Microsoft licensing is a concern,
-etc.) — I'll wire up exactly the ones you approve as the initial
-`models.json` catalog. Users can still add any other GGUF model manually via
-the llama.rn fallback path.
+Users can still load any other GGUF model manually via the `llama.rn`
+fallback path if they want something outside this list.
 
 ---
 
-## 5. Repo Structure (proposed)
+## 5. Repo Structure
 
 ```
-/app                     # RN app (Expo dev-client project)
+/app                      # RN app (Expo dev-client project)
   /src
-    /chat                # chat UI, message list, streaming renderer
-    /browser              # in-app WebView browser + search UI
-    /search               # search provider abstraction (SearXNG/Brave/Tavily)
-    /llm                  # ExecuTorch + llama.rn wrappers, prompt assembly
-    /models               # model manager: catalog, download, storage
-    /personas              # system-prompt presets per use case
-    /store                # zustand stores
-  /ios /android           # native projects (generated by expo prebuild)
+    /chat                 # chat UI, message list, streaming renderer
+    /browser               # in-app WebView browser
+    /search                # DuckDuckGo/Brave/Tavily providers, readability extraction, grounding/RAG glue
+    /llm                   # useAssistant hook wrapping react-native-executorch
+    /models                # curated model catalog + model picker screen
+    /personas               # system-prompt presets per use case
+    /settings               # persona/model/search-provider settings screen
+    /store                 # zustand stores (chat threads, settings), MMKV-backed
+    /navigation             # bottom-tab navigator
+    /types                  # shared TypeScript types
+  /ios /android            # native projects (generated by `expo prebuild`, gitignored)
 /docs
-  models.json             # curated model catalog (metadata only, no weights)
-  PLAN.md                 # this file
+  APP_STORE_CHECKLIST.md   # Play Store / App Store launch requirements + how this app meets them
+  PLAN.md                  # this file
 ```
 
 ---
 
 ## 6. Milestones
 
-1. **Scaffold** — Expo TS app, dev-client build config for iOS/Android, base navigation.
-2. **Chat core** — message store, streaming UI, one model wired via `react-native-executorch` (start with LFM2.5 1.2B).
-3. **Model manager** — catalog UI, download/verify/switch/delete flow.
-4. **In-app browser** — WebView tabs + basic navigation UI.
-5. **Search + RAG** — SearXNG provider, page fetch + Readability extraction, grounded-answer prompt assembly with citations.
-6. **Personas** — health / psychological / philosophy / grammar system prompts + mode switcher.
-7. **Polish** — offline handling, error states, settings (API keys for optional search providers), theming.
+1. ~~**Scaffold**~~ — Expo TS app, TypeScript, navigation, base screens. **Done.**
+2. ~~**Chat core**~~ — message store, streaming UI, `useAssistant` hook wired to `react-native-executorch` with the 3-model catalog. **Done** (untested on a real device/simulator yet — see Status below).
+3. **Model manager** — catalog/picker UI exists; download progress banner exists; still needs: storage/free-space UI, delete-to-free-space, background-download resilience testing.
+4. ~~**In-app browser**~~ — WebView + address bar + back/forward/reload. **Done** (basic; no multi-tab yet).
+5. **Search + RAG** — DuckDuckGo (keyless) + Brave/Tavily (user key) providers, page-fetch + readability extraction, grounded-answer prompt assembly with citations. **Done**, needs real-device validation (DuckDuckGo HTML scraping is inherently fragile — see README).
+6. ~~**Personas**~~ — general / health / psychological / philosophy / grammar system prompts + settings switcher. **Done.**
+7. ~~**Polish pass** (ChatGPT/Claude-grade UX)~~ — chat history drawer (search,
+   swipe-to-delete), suggested-prompt chips on empty chat, message actions
+   (copy / edit & resend / regenerate / delete-from-here), stop-generating,
+   markdown rendering with copyable code blocks, haptics throughout, full
+   dark-mode theming across every screen. **Done**, see Status below for the
+   one part that needed real engineering care (edit/regenerate).
+8. **Model manager** — catalog/picker UI exists; download progress banner exists; still needs: storage/free-space UI, delete-to-free-space, background-download resilience testing.
+9. **Native builds** — `expo prebuild` + a real dev-client build on both platforms to actually exercise ExecuTorch inference end-to-end. **Not started** (this sandbox can install JS deps but can't run an iOS/Android simulator).
+
+### Status (this pass)
+
+The full source scaffold above is implemented and committed. What has **not**
+been done yet: running the app on a real device/simulator, since this
+environment can install dependencies but has no iOS/Android runtime. Treat
+the RAG/grounding pipeline and the ExecuTorch wiring as code-reviewed but not
+yet execution-verified — first real task after this is `npx expo prebuild`
++ `npx expo run:ios` / `run:android` on a machine that can run them, then
+fixing whatever the first real run turns up.
+
+**On "Edit & resend" / "Regenerate":** `react-native-executorch`'s chat
+session is stateful (it keeps its own KV-cache-backed history internally) and
+its `sendMessage()` API only appends new turns — there's no "rewrite history"
+or "redo last turn" primitive. Editing or regenerating a message therefore
+remounts the whole conversation component (via a changing React `key`) with
+a freshly-seeded session built from the truncated history up to that point,
+then (for regenerate) auto-resends the original user turn once the new
+session is ready. This is logically sound but has real-world unknowns
+(remount timing, re-prefill latency on-device) that only a real-device test
+will surface — worth extra attention on first run.
 
 ---
 
-## 7. Open Questions
+## 7. Decisions Locked
 
-1. Approve/trim the model list in §4.
-2. Default search provider: self-hosted SearXNG instance (needs us to stand one up) vs. requiring users to paste their own Brave/Tavily API key on first run? (Recommendation: ship SearXNG as default with an option to add a personal API key for better result quality.)
-3. Any target minimum device spec (e.g. "iPhone 12+ / 4GB RAM Android+") to design the Tier A/B split around?
+- **Model catalog:** LFM2.5 1.2B (default), Gemma 4 e2b (writing/grammar), Phi-4-mini 3.8B (reasoning/philosophy/psychology). See §4.
+- **Search:** no backend of ours in the loop at all. Default is a keyless, on-device DuckDuckGo HTML lookup; users may optionally add their own Brave/Tavily key in Settings. Our server (when it exists) only ever holds account/user data — never chat content or search traffic.
+
+## 8. Open Questions
+
+1. Any target minimum device spec (e.g. "iPhone 12+ / 4GB RAM Android+") to design around?
+2. Do we need user accounts/sync at all for v1, or is v1 fully local-only with accounts as a later phase?
