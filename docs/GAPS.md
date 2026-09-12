@@ -131,11 +131,13 @@ done:**
 ### State management
 **🟡 Partial.** Done: messages normalized into a tree (`nodes` map), which
 was both the branching prerequisite and the performance fix — a content
-update now touches one node, not a whole array. **Not done:**
-- **No MMKV encryption at rest.** PHASE2_PLAN.md §8 flagged this as a real
-  privacy item given the Health and Psychological Support personas will
-  hold genuinely sensitive content — `createMMKV({ id })` in
-  `store/storage.ts` has no `encryptionKey`. Verified: not present.
+update now touches one node, not a whole array. Also now done: **MMKV
+encryption at rest** — `store/storage.ts` generates an AES-256 key via
+`expo-crypto`, held in the OS keychain/keystore via `expo-secure-store`
+(not alongside the encrypted data itself), with the plugin registered in
+`app.json` so Android excludes it from auto-backup. Closes the privacy gap
+PHASE2_PLAN.md §8 flagged for the Health/Psychological Support personas.
+**Still not done:**
 - No separate "memory" store for pinned facts (depends on the context-
   management work above anyway).
 - Ephemeral UI state (`sending`, `streamingMessageId`, etc.) is correctly

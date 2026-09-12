@@ -217,17 +217,16 @@ FlashList and the rest.
   through MMKV on every change — keep them in plain component state (as
   today) and make sure the persisted slice is only the actual thread/
   settings data.
-- **Encrypt sensitive local data at rest**: MMKV supports an
-  `encryptionKey` at creation. Given the Health and Psychological Support
-  personas will hold genuinely sensitive content, encrypting that MMKV
-  instance (key derived from device keychain/keystore via
-  `expo-secure-store`) is a real, low-cost privacy win worth doing before
-  shipping those personas for real use.
+- ~~**Encrypt sensitive local data at rest**~~ — **Done.** MMKV's
+  `encryptionKey`/`encryptionType: 'AES-256'`, key generated with
+  `expo-crypto` and held in the OS keychain/keystore via
+  `expo-secure-store` (not alongside the encrypted data), plugin registered
+  in `app.json` with Android auto-backup exclusion. See `store/storage.ts`.
 - **Separate "memory" store** for pinned user facts (see §2), independent
-  of any one thread's lifecycle.
+  of any one thread's lifecycle. Still not started.
 
-**Priority: P0** for normalization (blocks §1 and §7 anyway), **P1** for
-encryption.
+**Priority: P0** for normalization (blocks §1 and §7 anyway) — **done**.
+Encryption was P1 and is now also done, ahead of the rest of that batch.
 
 ---
 

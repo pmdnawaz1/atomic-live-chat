@@ -16,7 +16,9 @@ the full architecture and rationale.
   Brave/Tavily API key in Settings — every search call goes straight from the
   phone to the provider, never through a backend of ours
 - Zustand + MMKV for local state/persistence (chats, settings, API keys all
-  stay on-device)
+  stay on-device), encrypted at rest with a key held in the OS keychain/
+  keystore (`expo-secure-store`) — not just an on-device promise, an
+  encrypted-on-device one
 
 ## Project layout
 
@@ -86,3 +88,11 @@ committed to this repo.
   (e.g. a locked-down CI sandbox), set `RNET_SKIP_DOWNLOAD=1` to skip that
   postinstall download entirely — useful for installing JS deps/type-checking
   without a real native build.
+- The MMKV encryption key (`src/store/storage.ts`) lives in the OS keychain/
+  keystore via `expo-secure-store`, generated once with
+  `expo-crypto`'s `getRandomBytes` — never hardcoded, never stored alongside
+  the data it encrypts. `expo-secure-store` is registered in `app.json`'s
+  `plugins` (with `faceIDPermission: false`, since we don't gate storage
+  behind biometrics) so `expo prebuild` applies its Android auto-backup
+  exclusion — without that, the key could otherwise end up in a Google
+  Drive backup outside the Keystore's protection.
