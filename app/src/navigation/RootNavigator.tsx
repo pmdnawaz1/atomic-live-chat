@@ -43,10 +43,26 @@ export default function RootNavigator() {
           tabBarIcon: () => <Text style={{ fontSize: 20 }}>{TAB_ICONS[route.name]}</Text>,
         })}
       >
-        <Tab.Screen name="Chat" component={ChatScreen} />
-        <Tab.Screen name="Browser" component={BrowserScreen} />
-        <Tab.Screen name="Models" component={ModelsScreen} />
-        <Tab.Screen name="Settings" component={SettingsScreen} />
+        <Tab.Screen
+          name="Chat"
+          component={ChatScreen}
+          options={{ tabBarAccessibilityLabel: 'Chat tab' }}
+        />
+        <Tab.Screen
+          name="Browser"
+          component={BrowserScreen}
+          options={{ tabBarAccessibilityLabel: 'Browser tab' }}
+        />
+        <Tab.Screen
+          name="Models"
+          component={ModelsScreen}
+          options={{ tabBarAccessibilityLabel: 'Models tab' }}
+        />
+        <Tab.Screen
+          name="Settings"
+          component={SettingsScreen}
+          options={{ tabBarAccessibilityLabel: 'Settings tab' }}
+        />
       </Tab.Navigator>
     </NavigationContainer>
   );

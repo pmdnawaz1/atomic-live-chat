@@ -187,6 +187,70 @@ PHASE2_PLAN.md §8 flagged for the Health/Psychological Support personas.
 
 ---
 
+## 6. New findings — code re-audit (2026-09-22, verified by reading source)
+
+These were not in the ledger above. All paths are under `app/src/`.
+
+- **Freshness heuristic over-fires on substrings** (`search/grounding.ts`).
+  `needsLiveGrounding()` uses plain `q.includes('now')`, which also matches
+  "know", "snow", "nowhere" — and `'202'` matches any text containing those
+  digits. Result: unrelated queries silently pay for a web search (latency +
+  context-window cost). Fix: match on word boundaries, not substrings.
+- **Settings changes don't affect the current thread** (`chat/ChatScreen.tsx`,
+  `store/chatStore.ts`). Persona/model are snapshotted at `createThread()`
+  time; switching them in Settings only applies to threads created afterwards,
+  with no UI hint. There is still no per-thread switcher.
+- **Regenerate skips grounding** (`chat/AssistantSession.tsx`,
+  `handleRegenerate` → `streamInto` directly). A grounded answer that is
+  regenerated is answered from memory only, with no indication grounding was
+  dropped.
+- **Grounding failures become the whole reply** (`chat/AssistantSession.tsx`
+  `runNewTurn`). If search throws — e.g. Brave/Tavily selected with no API key
+  set — the turn is saved as an `assistant` node reading "Something went
+  wrong: …". No fallback to an ungrounded answer or to DuckDuckGo, and the
+  error text persists in history like a real reply.
+- **Citations don't survive a reseed** (`chat/AssistantSession.tsx`
+  `seedFromPath`, `chat/ChatConversation.tsx`). Only `role`/`content` are
+  carried into a rebuilt session, so branch switches lose citation metadata.
+- **Encryption-key code needs a device check** (`store/storage.ts`).
+  `SecureStore.getItem`/`setItem` and `Crypto.getRandomBytes` are called
+  synchronously at import time. The documented API for these Expo modules has
+  historically been async (`getItemAsync`/`setItemAsync`/
+  `getRandomBytesAsync`) — if the installed SDK versions don't expose sync
+  variants, this crashes at launch before any screen renders. Unverifiable in
+  this environment (no JS toolchain, no device); confirm on the first real
+  build. Highest-severity unverified item after branching.
+- **No offline detection** (`package.json`). No `netinfo`/`expo-network`
+  dependency, so the PLAN.md v1 promise ("browser/search gray out without
+  connectivity") can't be implemented — currently nothing detects offline at
+  all.
+- **Tab-bar icons have no accessibility labels**
+  (`navigation/RootNavigator.tsx`). The P0 a11y pass covered chat controls,
+  but the tab icons are bare emoji `Text` with no label for
+  VoiceOver/TalkBack.
+- **Dead catalog types** (`types/index.ts`). `ModelCatalogEntry` and
+  `DownloadedModel` describe the old `models.json` design and are unused since
+  the ExecuTorch switch — remove or delete to avoid confusion.
+- **Models screen shows no download/storage state**
+  (`models/ModelsScreen.tsx`). No per-model downloaded indicator, no size on
+  disk, no delete action; and switching the active model doesn't retarget the
+  current thread (§2 above).
+- **Thread titles are a raw 40-char slice** (`store/chatStore.ts`
+  `addMessage`). Can cut mid-word/mid-emoji and never updates after edits.
+- **DuckDuckGo pairing is index-based** (`search/duckduckgo.ts`). Titles and
+  snippets are scraped by two independent regexes and zipped by position, and
+  the snippet pattern expects an `</a>` closer — one markup tweak misaligns
+  every result's snippet. Already flagged as fragile; this is the specific
+  mechanism.
+- **Correction:** `expo-file-system` IS installed (`package.json`), so the
+  export gap is only the missing `expo-print`/`expo-sharing` wiring + UI, not
+  missing file-system access entirely.
+- **Repo hygiene, partially fixed on `audit/p0-gap-fixes`:** `typecheck`/
+  `lint`/`format` scripts, ESLint (expo flat config) + Prettier, and a CI
+  workflow (`.github/workflows/ci.yml`) were added — none of it could be
+  executed here (`node`/`npx` don't exist in this environment), so the first
+  green CI run is still pending. Still fully open: **no tests** of any kind.
+
 ## Where the real risk is concentrated
 
 If you only fix one category before the first real device run, make it the

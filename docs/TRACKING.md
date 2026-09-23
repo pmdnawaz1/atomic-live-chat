@@ -1,0 +1,56 @@
+# Tracking — gap backlog
+
+Source of truth for "what's missing, in what order". Every row traces back
+to [GAPS.md](GAPS.md) (§1–§5 original ledger, §6 re-audit) or
+[PHASE2_PLAN.md](PHASE2_PLAN.md). Status key: ⬜ Todo · 🚧 In progress ·
+✅ Done · 🔬 Needs device (can't verify without a real build).
+
+Update a row's status in the same PR that does the work.
+
+## P0 — before / during first device run
+
+| # | Item | Traces to | Status |
+|---|------|-----------|--------|
+| 1 | Real-device run: `expo prebuild` + `run:ios` / `run:android`; exercise edit, regenerate, version-flip | GAPS §5 | 🔬 Needs device |
+| 2 | Verify sync `SecureStore`/`Crypto` calls in `app/src/store/storage.ts` don't crash at launch | GAPS §6 | 🔬 Needs device |
+| 3 | Confirm `practicalContextTokens` (4096 placeholder) vs real KV-cache limits per model/platform | GAPS §4 / PHASE2 §2 | 🔬 Needs device |
+| 4 | Fix `needsLiveGrounding` substring matching (`app/src/search/grounding.ts`) — word boundaries | GAPS §6 | ✅ Done |
+| 5 | Add repo hygiene: `typecheck` script, ESLint + Prettier, CI workflow on push | GAPS §5/§6 | ✅ Done |
+| 6 | Tab-bar accessibility labels (`app/src/navigation/RootNavigator.tsx`) | GAPS §6 | ✅ Done |
+| 7 | Grounding-failure fallback (answer from own knowledge + disclose, instead of persisting an error as a reply) | GAPS §6 | ✅ Done |
+
+## P1 — next feature batch
+
+| # | Item | Traces to | Status |
+|---|------|-----------|--------|
+| 8 | Model manager: download state, storage/free-space UI, delete-to-free-space | GAPS §5 / PLAN §6 | ⬜ Todo |
+| 9 | Settings-vs-thread staleness: per-thread persona/model switcher or retarget prompt | GAPS §6 | ⬜ Todo |
+| 10 | Regenerate preserves grounding; citations survive reseed | GAPS §6 | ⬜ Todo |
+| 11 | Context: "Compact conversation" action + auto-trim fallback + adaptive RAG budget | GAPS §4 / PHASE2 §2 | ⬜ Todo |
+| 12 | Export thread/message (add `expo-print`/`expo-sharing`, wire into action sheet + history rows) | GAPS §4 / PHASE2 §4 | ⬜ Todo |
+| 13 | Local notifications (`expo-notifications`): generation-ready, download-complete | GAPS §4 / PHASE2 §6 | ⬜ Todo |
+| 14 | Background model downloads (wire up existing background-downloader dep) | GAPS §4 / PHASE2 §5 | ⬜ Todo |
+| 15 | Offline detection (`netinfo`/`expo-network`) + gray out browser/search | GAPS §6 / PLAN §3 | ⬜ Todo |
+| 16 | Search results picker screen ("here are results, pick one") + multi-tab browser | GAPS §1 | ⬜ Todo |
+| 17 | Message list → FlashList; lazy-mount Browser WebView | GAPS §4 / PHASE2 §7 | ⬜ Todo |
+| 18 | Editor niceties: slash commands, long-paste chip, per-thread draft persistence | GAPS §4 / PHASE2 §3 | ⬜ Todo |
+| 19 | Quick persona/model switcher from chat header; "jump to latest" button; remount skeleton state | GAPS §4 / PHASE2 §9 | ⬜ Todo |
+| 20 | Remove dead `ModelCatalogEntry`/`DownloadedModel` types; smarter thread titles | GAPS §6 | ✅ Done (dead types removed; title trim still naive) |
+| 21 | Test harness: unit tests for pure logic (`grounding`, `messageTree`) + E2E setup | GAPS §5 | ⬜ Todo |
+
+## P2 / stretch
+
+| # | Item | Traces to | Status |
+|---|------|-----------|--------|
+| 22 | Canvas/Artifact-style side panel | GAPS §2 / PHASE2 §3 | ⬜ Todo |
+| 23 | `llama.rn` fallback for arbitrary GGUF models | GAPS §1 | ⬜ Todo |
+| 24 | Voice input; attachments (needs vision-capable model first); onboarding flow | GAPS §3 | ⬜ Todo |
+| 25 | Finish-generation-in-background; scheduled model-update checks | PHASE2 §5 | ⬜ Todo |
+| 26 | Pinned "memory" notes; Dynamic Type support | GAPS §4 / PHASE2 §2, §9 | ⬜ Todo |
+
+## Intentionally deferred (not gaps)
+
+App-store submission items (privacy policy URL, Data Safety / App Privacy
+labels, TestFlight, closed-testing track) — see
+[APP_STORE_CHECKLIST.md](APP_STORE_CHECKLIST.md). Correctly untouched until a
+real build exists.

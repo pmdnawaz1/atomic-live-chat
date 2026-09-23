@@ -17,31 +17,6 @@ export interface Persona {
   suggestedPrompts: string[];
 }
 
-export interface ModelCatalogEntry {
-  id: string;
-  label: string;
-  params: string;
-  maker: string;
-  license: string;
-  role: string;
-  /** Hugging Face repo the weights are pulled from at download time. */
-  hfRepo: string;
-  /** Quantized file name inside the repo. */
-  fileName: string;
-  /** Approximate download size in bytes, for UI + storage checks. */
-  approxSizeBytes: number;
-  /** sha256 of the quantized file, checked after download. */
-  sha256?: string;
-  recommendedRamGb: number;
-}
-
-export interface DownloadedModel {
-  id: string;
-  localPath: string;
-  downloadedAt: number;
-  sizeBytes: number;
-}
-
 export type ChatRole = 'user' | 'assistant';
 
 /**

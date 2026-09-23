@@ -31,6 +31,9 @@
   "devDependencies": {
     "@types/react": "~19.2.2",
     "babel-preset-expo": "^57.0.11",
+    "eslint": "^9.28.0",
+    "eslint-config-expo": "~10.0.0",
+    "prettier": "^3.5.3",
     "typescript": "~6.0.3"
   },
   "scripts": {
@@ -38,7 +41,10 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "prebuild": "expo prebuild"
+    "prebuild": "expo prebuild",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write ."
   },
   "private": true,
   "react-native-executorch": {

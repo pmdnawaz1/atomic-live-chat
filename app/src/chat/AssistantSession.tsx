@@ -111,16 +111,26 @@ export default function AssistantSession({
 
       const shouldGround = groundingOn || needsLiveGrounding(text);
       if (shouldGround) {
-        const { results, contextBlock } = await buildGroundingContext(
-          text,
-          searchProviderId,
-          apiKey
-        );
-        citations = results;
-        if (contextBlock) {
+        try {
+          const { results, contextBlock } = await buildGroundingContext(
+            text,
+            searchProviderId,
+            apiKey
+          );
+          citations = results;
+          if (contextBlock) {
+            promptText =
+              `Live web search results for grounding (cite as [1], [2], ... where used):\n\n` +
+              `${contextBlock}\n\n---\nUser question: ${text}`;
+          }
+        } catch (e) {
+          // A failed search (no connectivity, rate-limited scraper, missing
+          // Brave/Tavily key) must not nuke the whole turn — answer from the
+          // model's own knowledge instead of persisting an error as a reply.
           promptText =
-            `Live web search results for grounding (cite as [1], [2], ... where used):\n\n` +
-            `${contextBlock}\n\n---\nUser question: ${text}`;
+            `Note: a live web search was attempted but failed ` +
+            `(${(e as Error).message}). Answer from your own knowledge and ` +
+            `say the live lookup was unavailable.\n\n---\nUser question: ${text}`;
         }
       }
 

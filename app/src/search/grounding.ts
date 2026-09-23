@@ -3,32 +3,39 @@ import { SEARCH_PROVIDERS } from './index';
 import { fetchPageText } from './readability';
 import { SearchProviderId } from '../types';
 
-const FRESHNESS_KEYWORDS = [
-  'today',
-  'yesterday',
-  'this week',
-  'latest',
-  'newest',
-  'current',
-  'currently',
-  'now',
-  'recent',
-  'update',
-  'news',
-  'price',
-  'stock',
-  'score',
-  'weather',
-  'release',
-  'version',
-  'election',
-  '202', // catches years like 2026, 2027, ... written into the query
+/**
+ * Word-boundary patterns — deliberately NOT substring matching: a plain
+ * `includes('now')` also fires on "know", "snow", "nowhere", and `'202'`
+ * matches any text containing those digits, silently paying for a web search
+ * (latency + context-window cost) on unrelated queries.
+ */
+const FRESHNESS_PATTERNS: RegExp[] = [
+  /\btoday\b/i,
+  /\byesterday\b/i,
+  /\bthis week\b/i,
+  /\blatest\b/i,
+  /\bnewest\b/i,
+  /\bcurrent\b/i,
+  /\bcurrently\b/i,
+  /\bnow\b/i,
+  /\brecent\b/i,
+  /\bupdates?\b/i,
+  /\bupdated\b/i,
+  /\bnews\b/i,
+  /\bprices?\b/i,
+  /\bstock\b/i,
+  /\bscore\b/i,
+  /\bweather\b/i,
+  /\breleases?\b/i,
+  /\breleased\b/i,
+  /\bversion\b/i,
+  /\belection\b/i,
+  /\b202\d\b/i, // a year like 2026, 2027, ... written into the query
 ];
 
 /** Cheap heuristic: does this question likely need data newer than any local model's training? */
 export function needsLiveGrounding(query: string): boolean {
-  const q = query.toLowerCase();
-  return FRESHNESS_KEYWORDS.some((k) => q.includes(k));
+  return FRESHNESS_PATTERNS.some((re) => re.test(query));
 }
 
 export interface GroundingContext {
