@@ -54,6 +54,18 @@ Still open: device-blocked P0 #1–3, partial #14, and P2 #22–25.
 | 27 | First-run onboarding flow | GAPS §3 | ✅ Done (shown until dismissed) |
 | 28 | Dynamic Type support | GAPS §3 / PHASE2 §9 | ✅ Done — no-op: no `allowFontScaling` overrides anywhere, RN scales by default; confirm visually on device |
 
+## Backend — accounts, sync, share (plan: docs/plans/2026-09-23-backend-accounts-sync-share.md)
+
+Decided: own Node/TS REST server, email + password, sync everything except API
+keys, shareable links. New `server/` dir; app unchanged when signed out.
+
+| # | Item | Status |
+|---|------|--------|
+| B1 | Server scaffold + data model (Fastify v5, Postgres, migrations, Docker, CI) | ⬜ Todo |
+| B2 | Auth + account deletion (register/login/refresh, rate limits, in-app + web delete) | ⬜ Todo |
+| B3 | Sync + share API (cursors + tombstones, LWW, share create/revoke/resolve, no-apiKeys negative test) | ⬜ Todo |
+| B4 | App: AuthScreen, token storage, sync engine, share/import, Settings delete-account | ⬜ Todo |
+
 ## Intentionally deferred (not gaps)
 
 App-store submission items (privacy policy URL, Data Safety / App Privacy
