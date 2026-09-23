@@ -61,10 +61,10 @@ keys, shareable links. New `server/` dir; app unchanged when signed out.
 
 | # | Item | Status |
 |---|------|--------|
-| B1 | Server scaffold + data model (Fastify v5, Postgres, migrations, Docker, CI) | ⬜ Todo |
-| B2 | Auth + account deletion (register/login/refresh, rate limits, in-app + web delete) | ⬜ Todo |
-| B3 | Sync + share API (cursors + tombstones, LWW, share create/revoke/resolve, no-apiKeys negative test) | ⬜ Todo |
-| B4 | App: AuthScreen, token storage, sync engine, share/import, Settings delete-account | ⬜ Todo |
+| B1 | Server scaffold + data model (Fastify v5, Postgres, migrations, Docker, CI) | ✅ Done (5 agents; `server/`, contract in `server/API_CONTRACT.md`) |
+| B2 | Auth + account deletion (register/login/refresh, rate limits, in-app + web delete) | ✅ Done (tests incl. auth cycle; not executed here — no runtime) |
+| B3 | Sync + share API (cursors + tombstones, LWW, share create/revoke/resolve, no-apiKeys negative test) | ✅ Done — after review fix: `memory_notes` is now `TEXT id` + `(user_id, id)` PK like threads (client ids are `mem-<hex>`, old UUID PK broke inserts and collided across users) |
+| B4 | App: AuthScreen, token storage, sync engine, share/import, Settings delete-account | ✅ Done (AuthScreen, SecureStore tokens, offline queue, share/import, Settings delete; needs two-device run) |
 
 ## Intentionally deferred (not gaps)
 

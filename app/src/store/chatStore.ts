@@ -2,11 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ChatThread, MessageNode, PersonaId, SearchResult, LegacyChatMessage } from '../types';
 import { zustandMmkvStorage } from './storage';
-import {
-  deleteBranch as deleteBranchInTree,
-  makeTitle,
-  resolveDeepestLeaf,
-} from './messageTree';
+import { deleteBranch as deleteBranchInTree, makeTitle, resolveDeepestLeaf } from './messageTree';
 
 function newId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -37,6 +33,20 @@ interface ChatState {
   setMessageCitations: (threadId: string, nodeId: string, citations: SearchResult[]) => void;
   setDraft: (threadId: string, text: string) => void;
   clearDraft: (threadId: string) => void;
+  /**
+   * Inserts an externally sourced thread (share-link import) as a brand-new
+   * local thread with a fresh id. Returns the new id.
+   */
+  importThread: (input: {
+    title: string;
+    personaId: PersonaId;
+    modelId: string;
+    nodes: Record<string, MessageNode>;
+    rootIds: string[];
+    activeLeafId: string | null;
+    createdAt: number;
+    updatedAt: number;
+  }) => string;
   /**
    * Replaces a thread's whole history with a single summary node (manual
    * "Compact conversation"). Returns the new node so the caller can reseed
@@ -162,9 +172,7 @@ export const useChatStore = create<ChatState>()(
 
       setThreadModel: (threadId, modelId) => {
         set((state) => ({
-          threads: state.threads.map((t) =>
-            t.id === threadId ? touchThread(t, { modelId }) : t
-          ),
+          threads: state.threads.map((t) => (t.id === threadId ? touchThread(t, { modelId }) : t)),
         }));
       },
 
@@ -193,6 +201,24 @@ export const useChatStore = create<ChatState>()(
           delete drafts[threadId];
           return { drafts };
         });
+      },
+
+      importThread: (input) => {
+        const id = newId();
+        const now = Date.now();
+        const thread: ChatThread = {
+          id,
+          title: input.title || 'Imported chat',
+          personaId: input.personaId,
+          modelId: input.modelId,
+          nodes: input.nodes,
+          rootIds: input.rootIds,
+          activeLeafId: input.activeLeafId,
+          createdAt: now,
+          updatedAt: now,
+        };
+        set((state) => ({ threads: [thread, ...state.threads], activeThreadId: id }));
+        return id;
       },
 
       compactThread: (threadId, summary) => {

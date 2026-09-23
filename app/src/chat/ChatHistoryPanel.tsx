@@ -34,12 +34,18 @@ export default function ChatHistoryPanel({
   onSelectThread,
   onNewChat,
   onExportThread,
+  onShareThread,
+  onImportLink,
+  isSignedIn,
 }: {
   visible: boolean;
   onClose: () => void;
   onSelectThread: (threadId: string) => void;
   onNewChat: () => void;
   onExportThread: (thread: ChatThread) => void;
+  onShareThread?: (thread: ChatThread) => void;
+  onImportLink?: (link: string) => void;
+  isSignedIn?: boolean;
 }) {
   const theme = useTheme();
   const threads = useChatStore((s) => s.threads);
@@ -47,6 +53,7 @@ export default function ChatHistoryPanel({
   const deleteThread = useChatStore((s) => s.deleteThread);
 
   const [query, setQuery] = useState('');
+  const [importDraft, setImportDraft] = useState('');
   const progress = useSharedValue(0);
 
   useEffect(() => {
@@ -96,15 +103,46 @@ export default function ChatHistoryPanel({
           </View>
 
           <TextInput
-            style={[
-              styles.search,
-              { backgroundColor: theme.bgInput, color: theme.text },
-            ]}
+            style={[styles.search, { backgroundColor: theme.bgInput, color: theme.text }]}
             placeholder="Search chats"
             placeholderTextColor={theme.textMuted}
             value={query}
             onChangeText={setQuery}
           />
+
+          {onImportLink ? (
+            <View style={styles.importRow}>
+              <TextInput
+                style={[styles.importInput, { backgroundColor: theme.bgInput, color: theme.text }]}
+                placeholder="Paste a share link to import"
+                placeholderTextColor={theme.textMuted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                value={importDraft}
+                onChangeText={setImportDraft}
+                onSubmitEditing={() => {
+                  if (importDraft.trim()) {
+                    onImportLink(importDraft.trim());
+                    setImportDraft('');
+                  }
+                }}
+              />
+              <Pressable
+                style={[styles.importButton, { backgroundColor: theme.accent }]}
+                onPress={() => {
+                  if (importDraft.trim()) {
+                    Haptics.selectionAsync();
+                    onImportLink(importDraft.trim());
+                    setImportDraft('');
+                  }
+                }}
+                accessibilityRole="button"
+                accessibilityLabel="Import shared chat from link"
+              >
+                <Text style={styles.importButtonText}>Import</Text>
+              </Pressable>
+            </View>
+          ) : null}
 
           <FlatList
             data={sorted}
@@ -123,6 +161,14 @@ export default function ChatHistoryPanel({
                   Haptics.selectionAsync();
                   onExportThread(item);
                 }}
+                onShare={
+                  onShareThread && isSignedIn
+                    ? () => {
+                        Haptics.selectionAsync();
+                        onShareThread(item);
+                      }
+                    : undefined
+                }
                 onDelete={() => {
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                   deleteThread(item.id);
@@ -147,6 +193,7 @@ function ThreadRow({
   theme,
   onPress,
   onExport,
+  onShare,
   onDelete,
 }: {
   thread: ChatThread;
@@ -154,6 +201,7 @@ function ThreadRow({
   theme: ReturnType<typeof useTheme>;
   onPress: () => void;
   onExport: () => void;
+  onShare?: () => void;
   onDelete: () => void;
 }) {
   const persona = PERSONAS[thread.personaId];
@@ -198,6 +246,16 @@ function ThreadRow({
         >
           <Text style={[styles.rowExport, { color: theme.textMuted }]}>📤</Text>
         </Pressable>
+        {onShare ? (
+          <Pressable
+            onPress={onShare}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Share chat ${thread.title} with a link`}
+          >
+            <Text style={[styles.rowExport, { color: theme.textMuted }]}>🔗</Text>
+          </Pressable>
+        ) : null}
       </Pressable>
     </Swipeable>
   );
@@ -234,6 +292,21 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     fontSize: 14,
   },
+  importRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginHorizontal: 16,
+    marginBottom: 10,
+  },
+  importInput: {
+    flex: 1,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 13,
+  },
+  importButton: { paddingHorizontal: 14, borderRadius: 10, justifyContent: 'center' },
+  importButtonText: { color: '#fff', fontWeight: '600', fontSize: 13 },
   list: { paddingBottom: 24 },
   row: {
     flexDirection: 'row',

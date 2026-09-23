@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import { PERSONAS } from '../personas';
@@ -8,6 +8,10 @@ import { useSettingsStore } from '../store/settingsStore';
 import { useMemoryStore } from '../store/memoryStore';
 import { PersonaId, SearchProviderId } from '../types';
 import { useTheme } from '../theme';
+import AuthScreen from '../account/AuthScreen';
+import { useSessionStore } from '../sync/sessionStore';
+import { useSyncStore } from '../sync/syncEngine';
+import { deleteAccountEverywhere } from '../sync/syncEngine';
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -27,6 +31,39 @@ export default function SettingsScreen() {
 
   const provider = SEARCH_PROVIDERS[searchProviderId];
 
+  const sessionUserId = useSessionStore((s) => s.userId);
+  const syncStatus = useSyncStore((s) => s.status);
+  const lastSyncedAtMs = useSyncStore((s) => s.lastSyncedAtMs);
+  const [deleting, setDeleting] = useState(false);
+
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'This permanently deletes your account and all synced chats, settings, and memory from the server. Chats on this phone stay. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete my account',
+          style: 'destructive',
+          onPress: () => {
+            setDeleting(true);
+            deleteAccountEverywhere()
+              .then(() => {
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              })
+              .catch((err: unknown) => {
+                Alert.alert(
+                  'Delete failed',
+                  err instanceof Error ? err.message : 'Could not delete the account.'
+                );
+              })
+              .finally(() => setDeleting(false));
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>
       <FlatList
@@ -35,6 +72,30 @@ export default function SettingsScreen() {
         renderItem={() => (
           <View>
             <Text style={[styles.header, { color: theme.text }]}>Settings</Text>
+
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Account</Text>
+            {sessionUserId && syncStatus !== 'signed-out' ? (
+              <Text style={[styles.sectionHint, { color: theme.textMuted }]}>
+                Sync status: {syncStatus}
+                {lastSyncedAtMs
+                  ? ` · last synced ${new Date(lastSyncedAtMs).toLocaleString()}`
+                  : ''}
+              </Text>
+            ) : null}
+            <AuthScreen />
+            {sessionUserId ? (
+              <Pressable
+                style={[styles.deleteButton, { borderColor: theme.danger }]}
+                disabled={deleting}
+                onPress={confirmDeleteAccount}
+                accessibilityRole="button"
+                accessibilityLabel="Delete account and server data"
+              >
+                <Text style={[styles.deleteButtonText, { color: theme.danger }]}>
+                  {deleting ? 'Deleting…' : 'Delete account and server data'}
+                </Text>
+              </Pressable>
+            ) : null}
 
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Persona</Text>
             <Text style={[styles.sectionHint, { color: theme.textMuted }]}>
@@ -96,8 +157,8 @@ export default function SettingsScreen() {
                   {provider.label} API key
                 </Text>
                 <Text style={[styles.sectionHint, { color: theme.textMuted }]}>
-                  Stored only on this device. Sent straight to {provider.label.split(' ')[0]},
-                  never to us.
+                  Stored only on this device. Sent straight to {provider.label.split(' ')[0]}, never
+                  to us.
                 </Text>
                 <TextInput
                   style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
@@ -176,6 +237,14 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14, fontWeight: '600' },
   rowDesc: { fontSize: 12, marginTop: 2 },
   keySection: { marginBottom: 24 },
+  deleteButton: {
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 11,
+    alignItems: 'center',
+    marginTop: 12,
+  },
+  deleteButtonText: { fontSize: 14, fontWeight: '700' },
   removeText: { fontSize: 12, fontWeight: '600', marginTop: 6 },
   input: {
     borderRadius: 8,

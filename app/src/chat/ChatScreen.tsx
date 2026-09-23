@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeIn } from 'react-native-reanimated';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import ChatConversation from './ChatConversation';
 import ChatHistoryPanel from './ChatHistoryPanel';
@@ -14,6 +15,16 @@ import { getModelById } from '../models/catalog';
 import { useOffline } from '../network/useOffline';
 import { exportThread } from '../export/exportThread';
 import { useTheme } from '../theme';
+import { useSessionStore } from '../sync/sessionStore';
+import { useSyncStore } from '../sync/syncEngine';
+import {
+  importFromLink,
+  revokeShareLink,
+  shareThreadLink,
+  syncNow,
+  useSyncEngine,
+} from '../sync/syncEngine';
+import type { ChatThread } from '../types';
 
 export default function ChatScreen() {
   const theme = useTheme();
@@ -36,14 +47,64 @@ export default function ChatScreen() {
   const [compacting, setCompacting] = useState(false);
   const [compactNonce, setCompactNonce] = useState(0);
   const offline = useOffline();
+  const isSignedIn = useSessionStore((s) => s.userId !== null);
+  const syncStatus = useSyncStore((s) => s.status);
+  const syncError = useSyncStore((s) => s.lastError);
+  useSyncEngine();
 
   useEffect(() => {
     if (!activeThreadId) createThread(activePersonaId, activeModelId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThreadId]);
 
+  const handleShareThread = (t: ChatThread) => {
+    shareThreadLink(t.id)
+      .then(({ token, url }) => {
+        const baseUrl = useSessionStore.getState().baseUrl;
+        const fullUrl = `${baseUrl}${url}`;
+        Clipboard.setStringAsync(fullUrl).catch(() => undefined);
+        Alert.alert(
+          'Share link created',
+          `${fullUrl}\n\nAnyone with the link sees a read-only copy.`,
+          [
+            { text: 'OK', style: 'default' },
+            {
+              text: 'Revoke link',
+              style: 'destructive',
+              onPress: () => {
+                revokeShareLink(token).catch(() => undefined);
+              },
+            },
+          ]
+        );
+      })
+      .catch((err: unknown) => {
+        Alert.alert(
+          'Share failed',
+          err instanceof Error ? err.message : 'Could not create a share link.'
+        );
+      });
+  };
+
+  const handleImportLink = (link: string) => {
+    importFromLink(link)
+      .then((newId) => {
+        setActiveThread(newId);
+        setHistoryOpen(false);
+        void syncNow();
+      })
+      .catch((err: unknown) => {
+        Alert.alert(
+          'Import failed',
+          err instanceof Error ? err.message : 'Could not import from that link.'
+        );
+      });
+  };
+
   if (!activeThreadId || !thread) {
-    return <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']} />;
+    return (
+      <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']} />
+    );
   }
 
   return (
@@ -97,9 +158,25 @@ export default function ChatScreen() {
         <View style={[styles.offlineBanner, { backgroundColor: theme.accentMuted }]}>
           <Text style={[styles.offlineText, { color: theme.textMuted }]}>
             You're offline — web search and grounding are paused. Chat still works.
+            {isSignedIn ? ' Sync edits will upload when you reconnect.' : ''}
           </Text>
         </View>
       )}
+      {isSignedIn && (syncStatus === 'error' || syncStatus === 'offline') && !offline ? (
+        <Pressable
+          style={[styles.offlineBanner, { backgroundColor: theme.accentMuted }]}
+          onPress={() => {
+            void syncNow();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel="Retry sync"
+        >
+          <Text style={[styles.offlineText, { color: theme.textMuted }]}>
+            Sync {syncStatus === 'offline' ? 'paused — will retry automatically' : 'failed'}
+            {syncError ? `: ${syncError}` : ''}. Tap to retry.
+          </Text>
+        </Pressable>
+      ) : null}
 
       <ChatConversation
         key={`${thread.id}:${thread.personaId}:${thread.modelId}`}
@@ -125,6 +202,9 @@ export default function ChatScreen() {
         onExportThread={(t) => {
           void exportThread(t, 'md');
         }}
+        onShareThread={handleShareThread}
+        onImportLink={handleImportLink}
+        isSignedIn={isSignedIn}
       />
 
       <ThreadSettingsSheet
