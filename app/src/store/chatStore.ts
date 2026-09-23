@@ -2,7 +2,11 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ChatThread, MessageNode, PersonaId, SearchResult, LegacyChatMessage } from '../types';
 import { zustandMmkvStorage } from './storage';
-import { deleteBranch as deleteBranchInTree, resolveDeepestLeaf } from './messageTree';
+import {
+  deleteBranch as deleteBranchInTree,
+  makeTitle,
+  resolveDeepestLeaf,
+} from './messageTree';
 
 function newId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -11,6 +15,8 @@ function newId(): string {
 interface ChatState {
   threads: ChatThread[];
   activeThreadId: string | null;
+  /** Unsent composer text per thread — restored when switching back. */
+  drafts: Record<string, string>;
   createThread: (personaId: PersonaId, modelId: string) => string;
   /** Adds a new node under `parentId` (null = new root) and makes it the active leaf. */
   addMessage: (
@@ -26,6 +32,17 @@ interface ChatState {
   deleteBranch: (threadId: string, nodeId: string) => void;
   setActiveThread: (threadId: string | null) => void;
   deleteThread: (threadId: string) => void;
+  setThreadPersona: (threadId: string, personaId: PersonaId) => void;
+  setThreadModel: (threadId: string, modelId: string) => void;
+  setMessageCitations: (threadId: string, nodeId: string, citations: SearchResult[]) => void;
+  setDraft: (threadId: string, text: string) => void;
+  clearDraft: (threadId: string) => void;
+  /**
+   * Replaces a thread's whole history with a single summary node (manual
+   * "Compact conversation"). Returns the new node so the caller can reseed
+   * the LLM session from exactly what's stored.
+   */
+  compactThread: (threadId: string, summary: string) => MessageNode | null;
 }
 
 function touchThread(thread: ChatThread, patch: Partial<ChatThread>): ChatThread {
@@ -37,6 +54,7 @@ export const useChatStore = create<ChatState>()(
     (set, get) => ({
       threads: [],
       activeThreadId: null,
+      drafts: {},
 
       createThread: (personaId, modelId) => {
         const id = newId();
@@ -74,7 +92,7 @@ export const useChatStore = create<ChatState>()(
               nodes,
               rootIds,
               activeLeafId: id,
-              title: isFirstUserNode ? message.content.slice(0, 40) : t.title,
+              title: isFirstUserNode ? makeTitle(message.content) : t.title,
             });
           }),
         }));
@@ -123,18 +141,103 @@ export const useChatStore = create<ChatState>()(
       setActiveThread: (threadId) => set({ activeThreadId: threadId }),
 
       deleteThread: (threadId) => {
+        set((state) => {
+          const drafts = { ...state.drafts };
+          delete drafts[threadId];
+          return {
+            threads: state.threads.filter((t) => t.id !== threadId),
+            activeThreadId: get().activeThreadId === threadId ? null : get().activeThreadId,
+            drafts,
+          };
+        });
+      },
+
+      setThreadPersona: (threadId, personaId) => {
         set((state) => ({
-          threads: state.threads.filter((t) => t.id !== threadId),
-          activeThreadId: get().activeThreadId === threadId ? null : get().activeThreadId,
+          threads: state.threads.map((t) =>
+            t.id === threadId ? touchThread(t, { personaId }) : t
+          ),
         }));
+      },
+
+      setThreadModel: (threadId, modelId) => {
+        set((state) => ({
+          threads: state.threads.map((t) =>
+            t.id === threadId ? touchThread(t, { modelId }) : t
+          ),
+        }));
+      },
+
+      setMessageCitations: (threadId, nodeId, citations) => {
+        set((state) => ({
+          threads: state.threads.map((t) =>
+            t.id === threadId && t.nodes[nodeId]
+              ? { ...t, nodes: { ...t.nodes, [nodeId]: { ...t.nodes[nodeId], citations } } }
+              : t
+          ),
+        }));
+      },
+
+      setDraft: (threadId, text) => {
+        if (!text) {
+          get().clearDraft(threadId);
+          return;
+        }
+        set((state) => ({ drafts: { ...state.drafts, [threadId]: text } }));
+      },
+
+      clearDraft: (threadId) => {
+        set((state) => {
+          if (!(threadId in state.drafts)) return state;
+          const drafts = { ...state.drafts };
+          delete drafts[threadId];
+          return { drafts };
+        });
+      },
+
+      compactThread: (threadId, summary) => {
+        const node: MessageNode = {
+          id: newId(),
+          parentId: null,
+          childIds: [],
+          role: 'assistant',
+          content: `Conversation summary so far:\n${summary.trim()}`,
+          createdAt: Date.now(),
+        };
+        let created: MessageNode | null = null;
+        set((state) => ({
+          threads: state.threads.map((t) => {
+            if (t.id !== threadId) return t;
+            created = node;
+            return touchThread(t, {
+              nodes: { [node.id]: node },
+              rootIds: [node.id],
+              activeLeafId: node.id,
+            });
+          }),
+        }));
+        return created;
       },
     }),
     {
       name: 'chat-threads',
       storage: createJSONStorage(() => zustandMmkvStorage),
-      version: 2,
+      version: 3,
       migrate: (persisted: unknown, version) => {
-        if (version >= 2) return persisted as { threads: ChatThread[]; activeThreadId: string | null };
+        if (version >= 3) {
+          return persisted as {
+            threads: ChatThread[];
+            activeThreadId: string | null;
+            drafts: Record<string, string>;
+          };
+        }
+        if (version >= 2) {
+          const v2 = persisted as {
+            threads: ChatThread[];
+            activeThreadId: string | null;
+          };
+          return { ...v2, drafts: {} };
+        }
         const old = persisted as {
           threads?: (Omit<ChatThread, 'nodes' | 'rootIds' | 'activeLeafId'> & {
             messages?: LegacyChatMessage[];
@@ -173,7 +276,7 @@ export const useChatStore = create<ChatState>()(
             activeLeafId: previousId,
           };
         });
-        return { threads, activeThreadId: old.activeThreadId ?? null };
+        return { threads, activeThreadId: old.activeThreadId ?? null, drafts: {} };
       },
     }
   )

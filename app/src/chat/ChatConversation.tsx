@@ -1,13 +1,8 @@
 import React, { useState } from 'react';
 import AssistantSession, { SessionRequest } from './AssistantSession';
 import { useChatStore } from '../store/chatStore';
-import { getPath } from '../store/messageTree';
-import { SeedMessage } from '../llm/useAssistant';
-import { MessageNode, SearchProviderId } from '../types';
-
-function seedFromPath(path: MessageNode[]): SeedMessage[] {
-  return path.map((n) => ({ role: n.role, content: n.content }));
-}
+import { buildSeed } from '../llm/seed';
+import { SearchProviderId } from '../types';
 
 /**
  * Thin wrapper that owns the "does the live LLM session need to be rebuilt"
@@ -27,16 +22,22 @@ export default function ChatConversation({
   threadId,
   searchProviderId,
   apiKey,
+  offline,
+  compactNonce,
+  onCompactDone,
 }: {
   threadId: string;
   searchProviderId: SearchProviderId;
   apiKey?: string;
+  offline: boolean;
+  compactNonce: number;
+  onCompactDone: () => void;
 }) {
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
 
   const [epoch, setEpoch] = useState(0);
   const [request, setRequest] = useState<SessionRequest>(() => ({
-    seed: thread ? seedFromPath(getPath(thread, thread.activeLeafId)) : [],
+    seed: thread ? buildSeed(thread, thread.activeLeafId) : [],
   }));
 
   if (!thread) return null;
@@ -53,6 +54,9 @@ export default function ChatConversation({
       prefillInput={request.prefillInput}
       searchProviderId={searchProviderId}
       apiKey={apiKey}
+      offline={offline}
+      compactNonce={compactNonce}
+      onCompactDone={onCompactDone}
       onRebuildSession={(req) => {
         setRequest(req);
         setEpoch((e) => e + 1);

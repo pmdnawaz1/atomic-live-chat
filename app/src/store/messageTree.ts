@@ -1,5 +1,18 @@
 import { ChatThread, MessageNode } from '../types';
 
+/**
+ * Thread titles come from the first user message: first line only, cut at a
+ * word boundary instead of mid-word/mid-emoji, with an ellipsis when trimmed.
+ */
+export function makeTitle(content: string): string {
+  const firstLine = content.split('\n')[0]!.trim().replace(/\s+/g, ' ');
+  if (!firstLine) return 'New chat';
+  if (firstLine.length <= 42) return firstLine;
+  const cut = firstLine.slice(0, 42);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
+}
+
 /** Ordered root→node path (inclusive) by walking `parentId` pointers. */
 export function getPath(thread: ChatThread, tipId: string | null): MessageNode[] {
   if (!tipId) return [];
@@ -17,6 +30,25 @@ export function getSiblingIds(thread: ChatThread, nodeId: string): string[] {
   const node = thread.nodes[nodeId];
   if (!node) return [nodeId];
   return node.parentId ? (thread.nodes[node.parentId]?.childIds ?? [nodeId]) : thread.rootIds;
+}
+
+/**
+ * Trims an ordered root→tip path to a character budget, keeping the most
+ * recent turns (the latest message is always kept, even over budget). Used to
+ * seed the LLM session without silently overflowing small on-device context
+ * windows — the meter in the header stays advisory, but the actual seed is
+ * now bounded. Estimate: ~4 chars per token.
+ */
+export function fitPathToBudget(path: MessageNode[], maxChars: number): MessageNode[] {
+  const out: MessageNode[] = [];
+  let used = 0;
+  for (let i = path.length - 1; i >= 0; i--) {
+    const cost = path[i]!.content.length + 8; // + role label overhead
+    if (out.length > 0 && used + cost > maxChars) break;
+    out.unshift(path[i]!);
+    used += cost;
+  }
+  return out;
 }
 
 /** Descends through each node's most-recently-added child until a leaf. */

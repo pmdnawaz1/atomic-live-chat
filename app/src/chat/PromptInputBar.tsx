@@ -24,7 +24,15 @@ function useTapScale() {
   return { style, onPressIn, onPressOut };
 }
 
-function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => void }) {
+function GroundingToggle({
+  active,
+  disabled,
+  onPress,
+}: {
+  active: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   const theme = useTheme();
   const progress = useSharedValue(active ? 1 : 0);
   const tap = useTapScale();
@@ -39,8 +47,9 @@ function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => 
 
   return (
     <AnimatedPressable
-      style={[styles.groundingToggle, style, tap.style]}
+      style={[styles.groundingToggle, style, tap.style, disabled && styles.toggleDisabled]}
       onPress={() => {
+        if (disabled) return;
         Haptics.selectionAsync();
         onPress();
       }}
@@ -48,10 +57,14 @@ function GroundingToggle({ active, onPress }: { active: boolean; onPress: () => 
       onPressOut={tap.onPressOut}
       hitSlop={6}
       accessibilityRole="switch"
-      accessibilityState={{ checked: active }}
-      accessibilityLabel="Ground answer with live web search"
+      accessibilityState={{ checked: active, disabled }}
+      accessibilityLabel={
+        disabled
+          ? 'Web search grounding unavailable while offline'
+          : 'Ground answer with live web search'
+      }
     >
-      <Text style={styles.groundingToggleText}>🌐</Text>
+      <Text style={styles.groundingToggleText}>{disabled ? '🚫' : '🌐'}</Text>
     </AnimatedPressable>
   );
 }
@@ -116,14 +129,19 @@ function SendButton({
   );
 }
 
+/** A paste that grows the input by this much at once is treated as a long paste. */
+const LONG_PASTE_CHARS = 400;
+
 export default function PromptInputBar({
   value,
   onChangeText,
   onSubmit,
   onStop,
+  onBlur,
   canSend,
   busy,
   groundingOn,
+  groundingDisabled,
   onToggleGrounding,
   placeholder = 'Message…',
 }: {
@@ -131,26 +149,58 @@ export default function PromptInputBar({
   onChangeText: (v: string) => void;
   onSubmit: () => void;
   onStop?: () => void;
+  onBlur?: () => void;
   canSend: boolean;
   busy: boolean;
   groundingOn: boolean;
+  groundingDisabled?: boolean;
   onToggleGrounding: () => void;
   placeholder?: string;
 }) {
   const theme = useTheme();
+  const prevLen = React.useRef(value.length);
+  const [pastedChars, setPastedChars] = React.useState<number | null>(null);
+
+  const handleChange = (v: string) => {
+    if (v.length - prevLen.current > LONG_PASTE_CHARS) {
+      setPastedChars(v.length);
+    } else if (v.length === 0) {
+      setPastedChars(null);
+    }
+    prevLen.current = v.length;
+    onChangeText(v);
+  };
 
   return (
-    <View style={[styles.inputRow, { borderTopColor: theme.border, backgroundColor: theme.bg }]}>
-      <GroundingToggle active={groundingOn} onPress={onToggleGrounding} />
-      <TextInput
-        style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
-        value={value}
-        onChangeText={onChangeText}
-        placeholder={placeholder}
-        placeholderTextColor={theme.textMuted}
-        multiline
-      />
-      <SendButton disabled={!canSend} busy={busy} onPress={onSubmit} onStop={onStop} />
+    <View>
+      {pastedChars !== null && (
+        <View style={[styles.pasteChip, { borderTopColor: theme.border }]}>
+          <Text style={[styles.pasteChipText, { color: theme.textMuted }]}>
+            📎 Pasted {pastedChars.toLocaleString()} chars — sent as full context
+          </Text>
+          <Pressable
+            onPress={() => setPastedChars(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss paste notice"
+          >
+            <Text style={[styles.pasteChipX, { color: theme.textMuted }]}>×</Text>
+          </Pressable>
+        </View>
+      )}
+      <View style={[styles.inputRow, { borderTopColor: theme.border, backgroundColor: theme.bg }]}>
+        <GroundingToggle active={groundingOn} disabled={groundingDisabled} onPress={onToggleGrounding} />
+        <TextInput
+          style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
+          value={value}
+          onChangeText={handleChange}
+          onBlur={onBlur}
+          placeholder={placeholder}
+          placeholderTextColor={theme.textMuted}
+          multiline
+        />
+        <SendButton disabled={!canSend} busy={busy} onPress={onSubmit} onStop={onStop} />
+      </View>
     </View>
   );
 }
@@ -172,6 +222,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   groundingToggleText: { fontSize: 18 },
+  toggleDisabled: { opacity: 0.45 },
+  pasteChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    gap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  pasteChipText: { flex: 1, fontSize: 12 },
+  pasteChipX: { fontSize: 18, fontWeight: '700' },
   input: {
     flex: 1,
     maxHeight: 120,

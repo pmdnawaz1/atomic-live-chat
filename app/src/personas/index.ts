@@ -97,3 +97,35 @@ export const PERSONAS: Record<PersonaId, Persona> = {
 };
 
 export const DEFAULT_PERSONA_ID: PersonaId = 'general';
+
+/**
+ * Slash commands for the composer (`/tldr ...`). The command token is
+ * stripped and the rest of the input is wrapped in a task template — what
+ * gets stored and sent is the expanded text, so the model sees the full task.
+ */
+export const SLASH_COMMANDS: Record<string, { label: string; expand: (input: string) => string }> = {
+  '/grammar': {
+    label: 'Fix grammar',
+    expand: (input) =>
+      `Fix the grammar, spelling, and awkward phrasing in the following text, preserving my voice. Show the corrected version first, then a short list of what changed and why:\n\n${input}`,
+  },
+  '/summarize': {
+    label: 'Summarize',
+    expand: (input) => `Summarize the following text concisely, keeping the key points:\n\n${input}`,
+  },
+  '/tldr': {
+    label: 'TL;DR',
+    expand: (input) => `Give me a 2-3 sentence TL;DR of the following:\n\n${input}`,
+  },
+  '/explain': {
+    label: 'Explain simply',
+    expand: (input) => `Explain the following in simple terms, as if to a smart beginner:\n\n${input}`,
+  },
+};
+
+export function expandSlashCommand(text: string): string {
+  const [token, ...rest] = text.split(/\s+/);
+  const command = SLASH_COMMANDS[token!.toLowerCase()];
+  if (!command || rest.length === 0) return text;
+  return command.expand(rest.join(' '));
+}

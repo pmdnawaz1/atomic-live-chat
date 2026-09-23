@@ -107,6 +107,8 @@ interface MessageBubbleProps {
   message: MessageNode;
   isStreaming?: boolean;
   onLongPress?: () => void;
+  /** Opens a citation inside the app's browser tab. Defaults to the system browser. */
+  onOpenUrl?: (url: string) => void;
   versionIndex?: number;
   versionCount?: number;
   onPrevVersion?: () => void;
@@ -117,6 +119,7 @@ function MessageBubble({
   message,
   isStreaming = false,
   onLongPress,
+  onOpenUrl,
   versionIndex,
   versionCount,
   onPrevVersion,
@@ -173,7 +176,7 @@ function MessageBubble({
               {message.citations.map((c, i) => (
                 <Pressable
                   key={c.url + i}
-                  onPress={() => Linking.openURL(c.url)}
+                  onPress={() => (onOpenUrl ? onOpenUrl(c.url) : Linking.openURL(c.url))}
                   accessibilityRole="link"
                   accessibilityLabel={`Source ${i + 1}: ${c.title}`}
                 >
@@ -203,6 +206,7 @@ function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
   return (
     prev.message === next.message &&
     prev.isStreaming === next.isStreaming &&
+    prev.onOpenUrl === next.onOpenUrl &&
     prev.versionIndex === next.versionIndex &&
     prev.versionCount === next.versionCount
   );

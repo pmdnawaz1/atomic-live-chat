@@ -6,9 +6,18 @@ import ChatScreen from '../chat/ChatScreen';
 import BrowserScreen from '../browser/BrowserScreen';
 import ModelsScreen from '../models/ModelsScreen';
 import SettingsScreen from '../settings/SettingsScreen';
+import OnboardingScreen from '../onboarding/OnboardingScreen';
+import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
 
-const Tab = createBottomTabNavigator();
+export type RootTabParamList = {
+  Chat: undefined;
+  Browser: { url?: string } | undefined;
+  Models: undefined;
+  Settings: undefined;
+};
+
+const Tab = createBottomTabNavigator<RootTabParamList>();
 
 const TAB_ICONS: Record<string, string> = {
   Chat: '💬',
@@ -19,6 +28,7 @@ const TAB_ICONS: Record<string, string> = {
 
 export default function RootNavigator() {
   const theme = useTheme();
+  const hasOnboarded = useSettingsStore((s) => s.hasOnboarded);
 
   const navTheme = {
     ...(theme.scheme === 'dark' ? DarkTheme : DefaultTheme),
@@ -34,36 +44,40 @@ export default function RootNavigator() {
 
   return (
     <NavigationContainer theme={navTheme}>
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          tabBarActiveTintColor: theme.accent,
-          tabBarInactiveTintColor: theme.textMuted,
-          tabBarStyle: { backgroundColor: theme.bgElevated, borderTopColor: theme.border },
-          tabBarIcon: () => <Text style={{ fontSize: 20 }}>{TAB_ICONS[route.name]}</Text>,
-        })}
-      >
-        <Tab.Screen
-          name="Chat"
-          component={ChatScreen}
-          options={{ tabBarAccessibilityLabel: 'Chat tab' }}
-        />
-        <Tab.Screen
-          name="Browser"
-          component={BrowserScreen}
-          options={{ tabBarAccessibilityLabel: 'Browser tab' }}
-        />
-        <Tab.Screen
-          name="Models"
-          component={ModelsScreen}
-          options={{ tabBarAccessibilityLabel: 'Models tab' }}
-        />
-        <Tab.Screen
-          name="Settings"
-          component={SettingsScreen}
-          options={{ tabBarAccessibilityLabel: 'Settings tab' }}
-        />
-      </Tab.Navigator>
+      {hasOnboarded ? (
+        <Tab.Navigator
+          screenOptions={({ route }) => ({
+            headerShown: false,
+            tabBarActiveTintColor: theme.accent,
+            tabBarInactiveTintColor: theme.textMuted,
+            tabBarStyle: { backgroundColor: theme.bgElevated, borderTopColor: theme.border },
+            tabBarIcon: () => <Text style={{ fontSize: 20 }}>{TAB_ICONS[route.name]}</Text>,
+          })}
+        >
+          <Tab.Screen
+            name="Chat"
+            component={ChatScreen}
+            options={{ tabBarAccessibilityLabel: 'Chat tab' }}
+          />
+          <Tab.Screen
+            name="Browser"
+            component={BrowserScreen}
+            options={{ tabBarAccessibilityLabel: 'Browser tab' }}
+          />
+          <Tab.Screen
+            name="Models"
+            component={ModelsScreen}
+            options={{ tabBarAccessibilityLabel: 'Models tab' }}
+          />
+          <Tab.Screen
+            name="Settings"
+            component={SettingsScreen}
+            options={{ tabBarAccessibilityLabel: 'Settings tab' }}
+          />
+        </Tab.Navigator>
+      ) : (
+        <OnboardingScreen />
+      )}
     </NavigationContainer>
   );
 }

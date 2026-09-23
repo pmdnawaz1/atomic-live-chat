@@ -1,32 +1,58 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native';
+import {
+  AppState,
+  KeyboardAvoidingView,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import Animated from 'react-native-reanimated';
+import { FlashList } from '@shopify/flash-list';
 import MessageBubble from './MessageBubble';
 import TypingIndicator from './TypingIndicator';
 import PromptInputBar from './PromptInputBar';
 import DownloadBanner from './DownloadBanner';
 import SuggestedPrompts from './SuggestedPrompts';
 import MessageActionSheet, { MessageAction } from './MessageActionSheet';
-import { useAssistant, SeedMessage } from '../llm/useAssistant';
+import SearchResultsSheet from './SearchResultsSheet';
+import { useAssistant } from '../llm/useAssistant';
+import { buildSeed, estimatePathChars } from '../llm/seed';
 import { useChatStore } from '../store/chatStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { useMemoryStore } from '../store/memoryStore';
 import { getPath, getSiblingIds, resolveDeepestLeaf, deleteBranch } from '../store/messageTree';
-import { PERSONAS } from '../personas';
-import { buildGroundingContext, needsLiveGrounding } from '../search/grounding';
-import { MessageNode, PersonaId, SearchProviderId } from '../types';
-
-const AnimatedFlatList = Animated.FlatList<MessageNode>;
+import { PERSONAS, expandSlashCommand } from '../personas';
+import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
+import {
+  buildGroundingContext,
+  needsLiveGrounding,
+} from '../search/grounding';
+import { SEARCH_PROVIDERS } from '../search';
+import { fetchPageText } from '../search/readability';
+import { shareMessageFile } from '../export/exportThread';
+import { notifyNow } from '../notifications';
+import { getCachedDraft, setCachedDraft, clearCachedDraft } from '../store/draftCache';
+import { useTheme } from '../theme';
+import type { RootTabParamList } from '../navigation/RootNavigator';
+import { MessageNode, PersonaId, SearchProviderId, SearchResult } from '../types';
 
 export interface SessionRequest {
-  seed: SeedMessage[];
+  seed: ReturnType<typeof buildSeed>;
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
 }
 
-function seedFromPath(path: MessageNode[]): SeedMessage[] {
-  return path.map((n) => ({ role: n.role, content: n.content }));
+interface PendingContext {
+  label: string;
+  block: string;
 }
 
 export default function AssistantSession({
@@ -39,25 +65,40 @@ export default function AssistantSession({
   prefillInput,
   searchProviderId,
   apiKey,
+  offline,
+  compactNonce,
+  onCompactDone,
   onRebuildSession,
 }: {
   threadId: string;
   personaId: PersonaId;
   modelId: string;
-  seed: SeedMessage[];
+  seed: ReturnType<typeof buildSeed>;
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
   searchProviderId: SearchProviderId;
   apiKey?: string;
+  offline: boolean;
+  compactNonce: number;
+  onCompactDone: () => void;
   onRebuildSession: (request: SessionRequest) => void;
 }) {
+  const theme = useTheme();
+  const navigation = useNavigation<BottomTabNavigationProp<RootTabParamList>>();
   const addMessage = useChatStore((s) => s.addMessage);
   const updateMessageContent = useChatStore((s) => s.updateMessageContent);
   const setActiveLeaf = useChatStore((s) => s.setActiveLeaf);
   const switchToSibling = useChatStore((s) => s.switchToSibling);
   const deleteBranchAction = useChatStore((s) => s.deleteBranch);
+  const setMessageCitations = useChatStore((s) => s.setMessageCitations);
+  const compactThread = useChatStore((s) => s.compactThread);
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
+  const draft = useChatStore((s) => s.drafts[threadId]);
+  const setDraft = useChatStore((s) => s.setDraft);
+  const clearDraft = useChatStore((s) => s.clearDraft);
+  const markModelDownloaded = useSettingsStore((s) => s.markModelDownloaded);
+  const pinnedNotes = useMemoryStore((s) => s.pinnedNotes);
 
   const persona = PERSONAS[personaId];
   const { isReady, error, downloadProgress, sendMessage, stop, catalogModel } = useAssistant(
@@ -66,19 +107,68 @@ export default function AssistantSession({
     seed
   );
 
-  const [input, setInput] = useState(prefillInput ?? '');
+  const [input, setInput] = useState(prefillInput ?? getCachedDraft(threadId) ?? draft ?? '');
   const [sending, setSending] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
   const [actionSheetFor, setActionSheetFor] = useState<MessageNode | null>(null);
-  const listRef = useRef<React.ElementRef<typeof AnimatedFlatList>>(null);
+  const [pendingContext, setPendingContext] = useState<PendingContext | null>(null);
+  const [searchSheet, setSearchSheet] = useState<{ query: string; results: SearchResult[] } | null>(
+    null
+  );
+  const [searching, setSearching] = useState(false);
+  const [showJump, setShowJump] = useState(false);
+  const listRef = useRef<FlashList<MessageNode>>(null);
   const autoSentRef = useRef(false);
+  const readyRef = useRef(isReady);
+  const draftRef = useRef(input);
+  const compactHandledRef = useRef(0);
 
   const path = thread ? getPath(thread, thread.activeLeafId) : [];
+  const groundingArmed = groundingOn && !offline;
 
   const scrollToEnd = () => {
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
+  };
+
+  const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    setShowJump(contentSize.height - (contentOffset.y + layoutMeasurement.height) > 240);
+  };
+
+  const openUrl = useCallback(
+    (url: string) => {
+      navigation.navigate('Browser', { url });
+    },
+    [navigation]
+  );
+
+  // First time the model becomes ready, its weights are on this device.
+  useEffect(() => {
+    if (isReady && !readyRef.current) {
+      markModelDownloaded(modelId);
+      if (downloadProgress > 0) {
+        void notifyNow('Download complete', `${catalogModel.label} is ready to chat.`);
+      }
+    }
+    readyRef.current = isReady;
+  }, [isReady, downloadProgress, markModelDownloaded, modelId, catalogModel.label]);
+
+  // Persist the unsent draft when this session unmounts (thread switch, branch
+  // remount). Saves on blur too — persisting every keystroke would re-serialize
+  // the whole chat store through MMKV each time.
+  const saveDraft = useCallback(() => {
+    const text = draftRef.current;
+    if (text.trim()) setDraft(threadId, text);
+    else clearDraft(threadId);
+  }, [setDraft, clearDraft, threadId]);
+  useEffect(() => () => saveDraft(), [saveDraft]);
+
+  const handleChangeInput = (v: string) => {
+    setInput(v);
+    draftRef.current = v;
+    setCachedDraft(threadId, v);
   };
 
   const streamInto = async (text: string, assistantNodeId: string) => {
@@ -101,38 +191,63 @@ export default function AssistantSession({
     scrollToEnd();
   };
 
+  /** Assembles the prompt: pinned memory + (adaptive) live grounding + saved page context. */
+  const preparePrompt = async (
+    text: string
+  ): Promise<{ promptText: string; citations?: SearchResult[] }> => {
+    let promptText = text;
+    if (pinnedNotes.length > 0) {
+      promptText =
+        `User's pinned notes (always apply them):\n` +
+        `${pinnedNotes.map((n) => `- ${n}`).join('\n')}\n\n---\nUser question: ${text}`;
+    }
+
+    let citations: SearchResult[] | undefined;
+    const shouldGround = groundingArmed || (!offline && needsLiveGrounding(text));
+    if (shouldGround) {
+      try {
+        const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
+        const remaining =
+          model.practicalContextTokens * 4 -
+          estimatePathChars(path) -
+          persona.systemPrompt.length -
+          1024;
+        const totalChars = Math.max(900, Math.min(6000, remaining));
+        const { results, contextBlock } = await buildGroundingContext(
+          text,
+          searchProviderId,
+          apiKey,
+          3,
+          totalChars
+        );
+        citations = results;
+        if (contextBlock) {
+          promptText =
+            `Live web search results for grounding (cite as [1], [2], ... where used):\n\n` +
+            `${contextBlock}\n\n---\n${promptText}`;
+        }
+      } catch (e) {
+        promptText =
+          `Note: a live web search was attempted but failed ` +
+          `(${(e as Error).message}). Answer from your own knowledge and ` +
+          `say the live lookup was unavailable.\n\n---\n${promptText}`;
+      }
+    }
+
+    if (pendingContext) {
+      promptText = `${pendingContext.block}\n\n---\n${promptText}`;
+    }
+    return { promptText, citations };
+  };
+
   const runNewTurn = async (text: string, parentId: string | null) => {
     if (!sendMessage) return;
     setSending(true);
     setWaitingForFirstToken(true);
+    const wasBackground = AppState.currentState !== 'active';
+    let succeeded = false;
     try {
-      let promptText = text;
-      let citations: MessageNode['citations'];
-
-      const shouldGround = groundingOn || needsLiveGrounding(text);
-      if (shouldGround) {
-        try {
-          const { results, contextBlock } = await buildGroundingContext(
-            text,
-            searchProviderId,
-            apiKey
-          );
-          citations = results;
-          if (contextBlock) {
-            promptText =
-              `Live web search results for grounding (cite as [1], [2], ... where used):\n\n` +
-              `${contextBlock}\n\n---\nUser question: ${text}`;
-          }
-        } catch (e) {
-          // A failed search (no connectivity, rate-limited scraper, missing
-          // Brave/Tavily key) must not nuke the whole turn — answer from the
-          // model's own knowledge instead of persisting an error as a reply.
-          promptText =
-            `Note: a live web search was attempted but failed ` +
-            `(${(e as Error).message}). Answer from your own knowledge and ` +
-            `say the live lookup was unavailable.\n\n---\nUser question: ${text}`;
-        }
-      }
+      const { promptText, citations } = await preparePrompt(text);
 
       const assistantId = addMessage(threadId, parentId, {
         role: 'assistant',
@@ -141,6 +256,8 @@ export default function AssistantSession({
       });
       setStreamingMessageId(assistantId);
       await streamInto(promptText, assistantId);
+      succeeded = true;
+      setPendingContext(null);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       addMessage(threadId, parentId, {
@@ -153,13 +270,16 @@ export default function AssistantSession({
       setWaitingForFirstToken(false);
       setStreamingMessageId(null);
       scrollToEnd();
+      if (succeeded && wasBackground) {
+        void notifyNow('Response ready', 'Your reply finished generating.');
+      }
     }
   };
 
   // Regenerate: the user turn already exists in the tree and `targetNodeId`
   // (an empty assistant sibling) was already created before this session was
-  // built — once the freshly-seeded session is ready, resend the same user
-  // text and stream straight into that existing node instead of creating a
+  // built — once the freshly-seeded session is ready, ground (same as a new
+  // turn) and stream straight into that existing node instead of creating a
   // new one.
   useEffect(() => {
     if (autoSend && targetNodeId && isReady && !autoSentRef.current) {
@@ -169,7 +289,9 @@ export default function AssistantSession({
         setWaitingForFirstToken(true);
         setStreamingMessageId(targetNodeId);
         try {
-          await streamInto(autoSend, targetNodeId);
+          const { promptText, citations } = await preparePrompt(autoSend);
+          if (citations?.length) setMessageCitations(threadId, targetNodeId, citations);
+          await streamInto(promptText, targetNodeId);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
           updateMessageContent(threadId, targetNodeId, `Something went wrong: ${(e as Error).message}`);
@@ -183,15 +305,62 @@ export default function AssistantSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSend, targetNodeId, isReady]);
 
+  // Manual "Compact conversation": summarize the thread with the live model,
+  // then replace history with the summary and reseed. Triggered by bumping
+  // compactNonce from the thread settings sheet.
+  useEffect(() => {
+    if (compactNonce > 0 && compactNonce !== compactHandledRef.current && thread) {
+      compactHandledRef.current = compactNonce;
+      void (async () => {
+        if (!sendMessage || sending) {
+          onCompactDone();
+          return;
+        }
+        if (path.length < 4) {
+          onCompactDone();
+          return;
+        }
+        setSending(true);
+        try {
+          const transcript = path
+            .slice(-30)
+            .map((n) => `${n.role}: ${n.content}`)
+            .join('\n\n')
+            .slice(-8000);
+          let acc = '';
+          await sendMessage(
+            `Summarize this conversation in a few sentences, keeping names, decisions, and open questions. Reply with only the summary:\n\n${transcript}`,
+            (token) => {
+              acc += token;
+            }
+          );
+          const node = compactThread(threadId, acc || transcript.slice(0, 2000));
+          if (node) {
+            onRebuildSession({ seed: [{ role: 'assistant', content: node.content }] });
+          }
+        } catch {
+          // Leave history untouched on failure.
+        } finally {
+          setSending(false);
+          onCompactDone();
+        }
+      })();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compactNonce]);
+
   const canSend = useMemo(
     () => isReady && !sending && input.trim().length > 0,
     [isReady, sending, input]
   );
 
   const handleSend = async () => {
-    const text = input.trim();
+    const text = expandSlashCommand(input.trim());
     if (!text || !thread) return;
     setInput('');
+    draftRef.current = '';
+    clearDraft(threadId);
+    clearCachedDraft(threadId);
     const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: text });
     scrollToEnd();
     await runNewTurn(text, userId);
@@ -199,6 +368,7 @@ export default function AssistantSession({
 
   const handlePickSuggestion = (prompt: string) => {
     if (!thread) return;
+    clearCachedDraft(threadId);
     const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: prompt });
     scrollToEnd();
     runNewTurn(prompt, userId);
@@ -208,7 +378,7 @@ export default function AssistantSession({
     if (!thread) return;
     setActiveLeaf(threadId, node.parentId);
     onRebuildSession({
-      seed: seedFromPath(getPath(thread, node.parentId)),
+      seed: buildSeed(thread, node.parentId),
       prefillInput: node.content,
     });
   };
@@ -219,7 +389,7 @@ export default function AssistantSession({
     if (!userNode) return;
     const newAssistantId = addMessage(threadId, userNode.id, { role: 'assistant', content: '' });
     onRebuildSession({
-      seed: seedFromPath(getPath(thread, userNode.parentId)),
+      seed: buildSeed(thread, userNode.parentId),
       autoSend: userNode.content,
       targetNodeId: newAssistantId,
     });
@@ -236,7 +406,7 @@ export default function AssistantSession({
       Haptics.selectionAsync();
       const resolvedId = resolveDeepestLeaf(thread, targetId);
       switchToSibling(threadId, targetId);
-      onRebuildSession({ seed: seedFromPath(getPath(thread, resolvedId)) });
+      onRebuildSession({ seed: buildSeed(thread, resolvedId) });
     },
     [thread, threadId, switchToSibling, onRebuildSession]
   );
@@ -246,8 +416,40 @@ export default function AssistantSession({
     const result = deleteBranch(thread, node.id);
     deleteBranchAction(threadId, node.id);
     if (result.activeLeafId !== thread.activeLeafId) {
-      onRebuildSession({ seed: seedFromPath(getPath(thread, result.activeLeafId)) });
+      onRebuildSession({ seed: buildSeed(thread, result.activeLeafId) });
     }
+  };
+
+  const handleSearchWeb = async (node: MessageNode) => {
+    const query = node.content;
+    setSearchSheet({ query, results: [] });
+    setSearching(true);
+    try {
+      const provider = SEARCH_PROVIDERS[searchProviderId];
+      const results = await provider.search(query, apiKey);
+      setSearchSheet({ query, results });
+    } catch {
+      setSearchSheet({ query, results: [] });
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const handleUseAsContext = async (result: SearchResult) => {
+    setSearchSheet(null);
+    try {
+      const body = await fetchPageText(result.url, 2000);
+      setPendingContext({
+        label: result.title,
+        block: `Saved page for context — ${result.title} (${result.url}):\n${body}`,
+      });
+    } catch {
+      setPendingContext({
+        label: result.title,
+        block: `Saved reference — ${result.title} (${result.url}): ${result.snippet}`,
+      });
+    }
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
   const buildActions = (node: MessageNode): MessageAction[] => {
@@ -258,9 +460,20 @@ export default function AssistantSession({
         emoji: '📋',
         onPress: () => Clipboard.setStringAsync(node.content),
       },
+      {
+        key: 'export',
+        label: 'Export message',
+        emoji: '📤',
+        onPress: () => {
+          void shareMessageFile(node);
+        },
+      },
     ];
     if (node.role === 'user') {
-      actions.push({ key: 'edit', label: 'Edit & resend', emoji: '✏️', onPress: () => handleEdit(node) });
+      actions.push(
+        { key: 'edit', label: 'Edit & resend', emoji: '✏️', onPress: () => handleEdit(node) },
+        { key: 'search', label: 'Search the web', emoji: '🔍', onPress: () => void handleSearchWeb(node) }
+      );
     }
     if (node.role === 'assistant') {
       actions.push({
@@ -282,6 +495,8 @@ export default function AssistantSession({
 
   if (!thread) return null;
 
+  const resuming = (!!autoSend || !!targetNodeId) && !isReady && !error;
+
   return (
     <>
       {!isReady && !error && (
@@ -295,35 +510,74 @@ export default function AssistantSession({
         />
       )}
       {!!error && <DownloadBanner label={`Model error: ${error.message}`} progress={0} isError />}
+      {resuming && (
+        <View style={styles.resumeRow}>
+          <Text style={[styles.resumeText, { color: theme.textMuted }]}>
+            Resuming your conversation…
+          </Text>
+        </View>
+      )}
 
       {path.length === 0 ? (
         <SuggestedPrompts persona={persona} onPick={handlePickSuggestion} />
       ) : (
-        <AnimatedFlatList
-          ref={listRef}
-          data={path}
-          keyExtractor={(m) => m.id}
-          renderItem={({ item }) => {
-            const siblings = getSiblingIds(thread, item.id);
-            return (
-              <MessageBubble
-                message={item}
-                isStreaming={item.id === streamingMessageId}
-                onLongPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  setActionSheetFor(item);
-                }}
-                versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
-                versionCount={siblings.length > 1 ? siblings.length : undefined}
-                onPrevVersion={() => handleSwitchSibling(item, -1)}
-                onNextVersion={() => handleSwitchSibling(item, 1)}
-              />
-            );
-          }}
-          contentContainerStyle={styles.messages}
-          onContentSizeChange={scrollToEnd}
-          ListFooterComponent={waitingForFirstToken ? <TypingIndicator /> : null}
-        />
+        <View style={styles.listWrap}>
+          <FlashList
+            ref={listRef}
+            data={path}
+            keyExtractor={(m) => m.id}
+            estimatedItemSize={160}
+            renderItem={({ item }) => {
+              const siblings = getSiblingIds(thread, item.id);
+              return (
+                <MessageBubble
+                  message={item}
+                  isStreaming={item.id === streamingMessageId}
+                  onLongPress={() => {
+                    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    setActionSheetFor(item);
+                  }}
+                  onOpenUrl={openUrl}
+                  versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
+                  versionCount={siblings.length > 1 ? siblings.length : undefined}
+                  onPrevVersion={() => handleSwitchSibling(item, -1)}
+                  onNextVersion={() => handleSwitchSibling(item, 1)}
+                />
+              );
+            }}
+            contentContainerStyle={styles.messages}
+            onContentSizeChange={scrollToEnd}
+            onScroll={handleScroll}
+            scrollEventThrottle={16}
+            ListFooterComponent={waitingForFirstToken ? <TypingIndicator /> : null}
+          />
+          {showJump && !waitingForFirstToken && (
+            <Pressable
+              style={[styles.jumpButton, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}
+              onPress={scrollToEnd}
+              accessibilityRole="button"
+              accessibilityLabel="Jump to latest message"
+            >
+              <Text style={[styles.jumpText, { color: theme.accent }]}>↓ Latest</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {pendingContext && (
+        <View style={[styles.contextChip, { borderTopColor: theme.border }]}>
+          <Text style={[styles.contextChipText, { color: theme.textMuted }]} numberOfLines={1}>
+            📎 {pendingContext.label}
+          </Text>
+          <Pressable
+            onPress={() => setPendingContext(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Remove saved context"
+          >
+            <Text style={[styles.contextChipX, { color: theme.textMuted }]}>×</Text>
+          </Pressable>
+        </View>
       )}
 
       <KeyboardAvoidingView
@@ -332,13 +586,17 @@ export default function AssistantSession({
       >
         <PromptInputBar
           value={input}
-          onChangeText={setInput}
+          onChangeText={handleChangeInput}
           onSubmit={handleSend}
           onStop={stop}
+          onBlur={saveDraft}
           canSend={canSend}
           busy={sending}
-          groundingOn={groundingOn}
-          onToggleGrounding={() => setGroundingOn((v) => !v)}
+          groundingOn={groundingArmed}
+          groundingDisabled={offline}
+          onToggleGrounding={() => {
+            if (!offline) setGroundingOn((v) => !v);
+          }}
         />
       </KeyboardAvoidingView>
 
@@ -347,10 +605,45 @@ export default function AssistantSession({
         onClose={() => setActionSheetFor(null)}
         actions={actionSheetFor ? buildActions(actionSheetFor) : []}
       />
+      <SearchResultsSheet
+        visible={!!searchSheet}
+        query={searchSheet?.query ?? ''}
+        results={searchSheet?.results ?? []}
+        loading={searching}
+        onClose={() => setSearchSheet(null)}
+        onOpenUrl={(url) => {
+          setSearchSheet(null);
+          openUrl(url);
+        }}
+        onUseAsContext={handleUseAsContext}
+      />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  messages: { paddingVertical: 12, flexGrow: 1 },
+  messages: { paddingVertical: 12 },
+  listWrap: { flex: 1 },
+  resumeRow: { alignItems: 'center', paddingVertical: 6 },
+  resumeText: { fontSize: 12, fontStyle: 'italic' },
+  jumpButton: {
+    position: 'absolute',
+    right: 16,
+    bottom: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  jumpText: { fontSize: 12, fontWeight: '700' },
+  contextChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    gap: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  contextChipText: { flex: 1, fontSize: 12 },
+  contextChipX: { fontSize: 18, fontWeight: '700' },
 });

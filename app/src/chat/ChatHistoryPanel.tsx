@@ -33,11 +33,13 @@ export default function ChatHistoryPanel({
   onClose,
   onSelectThread,
   onNewChat,
+  onExportThread,
 }: {
   visible: boolean;
   onClose: () => void;
   onSelectThread: (threadId: string) => void;
   onNewChat: () => void;
+  onExportThread: (thread: ChatThread) => void;
 }) {
   const theme = useTheme();
   const threads = useChatStore((s) => s.threads);
@@ -117,6 +119,10 @@ export default function ChatHistoryPanel({
                   Haptics.selectionAsync();
                   onSelectThread(item.id);
                 }}
+                onExport={() => {
+                  Haptics.selectionAsync();
+                  onExportThread(item);
+                }}
                 onDelete={() => {
                   Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
                   deleteThread(item.id);
@@ -140,12 +146,14 @@ function ThreadRow({
   active,
   theme,
   onPress,
+  onExport,
   onDelete,
 }: {
   thread: ChatThread;
   active: boolean;
   theme: ReturnType<typeof useTheme>;
   onPress: () => void;
+  onExport: () => void;
   onDelete: () => void;
 }) {
   const persona = PERSONAS[thread.personaId];
@@ -182,6 +190,14 @@ function ThreadRow({
         <Text style={[styles.rowTime, { color: theme.textMuted }]}>
           {relativeTime(thread.updatedAt)}
         </Text>
+        <Pressable
+          onPress={onExport}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={`Export chat ${thread.title}`}
+        >
+          <Text style={[styles.rowExport, { color: theme.textMuted }]}>📤</Text>
+        </Pressable>
       </Pressable>
     </Swipeable>
   );
@@ -232,6 +248,7 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14, fontWeight: '600' },
   rowSnippet: { fontSize: 12, marginTop: 2 },
   rowTime: { fontSize: 11 },
+  rowExport: { fontSize: 15 },
   deleteAction: {
     justifyContent: 'center',
     alignItems: 'center',

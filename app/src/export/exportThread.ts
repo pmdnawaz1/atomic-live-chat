@@ -1,0 +1,121 @@
+import { Alert } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { ChatThread, MessageNode } from '../types';
+import { getPath } from '../store/messageTree';
+import { PERSONAS } from '../personas';
+
+function tryRequire(id: string): unknown {
+  try {
+    const r = (globalThis as unknown as { require?: (name: string) => unknown }).require;
+    return r ? r(id) : null;
+  } catch {
+    return null;
+  }
+}
+
+function threadToMarkdown(thread: ChatThread): string {
+  const persona = PERSONAS[thread.personaId];
+  const path = getPath(thread, thread.activeLeafId);
+  const lines = [`# ${thread.title}`, '', `_Persona: ${persona.label}_`, ''];
+  for (const n of path) {
+    lines.push(n.role === 'user' ? '## You' : '## Assistant', '', n.content, '');
+    if (n.citations?.length) {
+      for (const [i, c] of n.citations.entries()) {
+        lines.push(`[${i + 1}] ${c.title} — ${c.url}`);
+      }
+      lines.push('');
+    }
+  }
+  return lines.join('\n');
+}
+
+function messageToMarkdown(node: MessageNode): string {
+  return node.role === 'user' ? `**You:**\n\n${node.content}` : `${node.content}`;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * Shares a markdown (or PDF) export through the native share sheet.
+ * Returns 'shared', 'copied' (file APIs missing — content went to clipboard
+ * instead), or 'unavailable'.
+ */
+export async function shareThreadFile(
+  thread: ChatThread,
+  format: 'md' | 'pdf'
+): Promise<'shared' | 'copied' | 'unavailable'> {
+  const markdown = threadToMarkdown(thread);
+  const FS = tryRequire('expo-file-system/legacy') as {
+    cacheDirectory?: string;
+    writeAsStringAsync?: (uri: string, content: string) => Promise<void>;
+  } | null;
+  const Sharing = tryRequire('expo-sharing') as {
+    shareAsync?: (url: string) => Promise<void>;
+  } | null;
+
+  if (!FS?.cacheDirectory || !FS?.writeAsStringAsync || !Sharing?.shareAsync) {
+    await Clipboard.setStringAsync(markdown);
+    return 'copied';
+  }
+
+  try {
+    const safeName = thread.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'chat';
+    if (format === 'pdf') {
+      const Print = tryRequire('expo-print') as {
+        printToFileAsync?: (options: { html: string }) => Promise<{ uri: string }>;
+      } | null;
+      if (!Print?.printToFileAsync) {
+        await Clipboard.setStringAsync(markdown);
+        return 'copied';
+      }
+      const { uri } = await Print.printToFileAsync({
+        html: `<html><body><pre style="font-size:12px;white-space:pre-wrap;">${escapeHtml(markdown)}</pre></body></html>`,
+      });
+      await Sharing.shareAsync(uri);
+      return 'shared';
+    }
+    const uri = `${FS.cacheDirectory}${safeName}.md`;
+    await FS.writeAsStringAsync(uri, markdown);
+    await Sharing.shareAsync(uri);
+    return 'shared';
+  } catch {
+    await Clipboard.setStringAsync(markdown);
+    return 'copied';
+  }
+}
+
+export async function shareMessageFile(node: MessageNode): Promise<void> {
+  const FS = tryRequire('expo-file-system/legacy') as {
+    cacheDirectory?: string;
+    writeAsStringAsync?: (uri: string, content: string) => Promise<void>;
+  } | null;
+  const Sharing = tryRequire('expo-sharing') as {
+    shareAsync?: (url: string) => Promise<void>;
+  } | null;
+  const markdown = messageToMarkdown(node);
+  if (!FS?.cacheDirectory || !FS?.writeAsStringAsync || !Sharing?.shareAsync) {
+    await Clipboard.setStringAsync(markdown);
+    Alert.alert('Export', 'File sharing is unavailable — message copied instead.');
+    return;
+  }
+  try {
+    const uri = `${FS.cacheDirectory}message-${node.id}.md`;
+    await FS.writeAsStringAsync(uri, markdown);
+    await Sharing.shareAsync(uri);
+  } catch {
+    await Clipboard.setStringAsync(markdown);
+    Alert.alert('Export', 'Export failed — message copied instead.');
+  }
+}
+
+/** Thread export entry point for UI: shares a file, or tells the user what happened. */
+export async function exportThread(thread: ChatThread, format: 'md' | 'pdf'): Promise<void> {
+  const outcome = await shareThreadFile(thread, format);
+  if (outcome === 'copied') {
+    Alert.alert('Export', 'File sharing is unavailable — chat copied as Markdown instead.');
+  } else if (outcome === 'unavailable') {
+    Alert.alert('Export', 'Export is unavailable on this device.');
+  }
+}

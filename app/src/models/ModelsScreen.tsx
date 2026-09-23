@@ -1,16 +1,145 @@
-import React from 'react';
-import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
-import { MODEL_CATALOG } from './catalog';
+import { MODEL_CATALOG, CatalogModel } from './catalog';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
+import {
+  collectModelFileUrls,
+  deleteModelFiles,
+  formatBytes,
+  getDiskSpace,
+  probeDownloadCapabilities,
+  type DiskSpace,
+} from './storage';
 
-export default function ModelsScreen() {
+function StorageSection() {
+  const theme = useTheme();
+  const [disk, setDisk] = useState<DiskSpace | null>(null);
+
+  useEffect(() => {
+    void getDiskSpace().then(setDisk);
+  }, []);
+
+  // Hidden when the file-system module can't report storage — the picker
+  // below still works, we just can't show the meter.
+  if (!disk) return null;
+
+  const usedFraction =
+    disk.totalBytes > 0 ? Math.min(1, 1 - disk.freeBytes / disk.totalBytes) : 0;
+
+  return (
+    <View style={[styles.storage, { borderColor: theme.border }]}>
+      <Text style={[styles.storageTitle, { color: theme.text }]}>Device storage</Text>
+      <Text style={[styles.storageText, { color: theme.textMuted }]}>
+        {formatBytes(disk.freeBytes)} free
+        {disk.totalBytes > 0 ? ` of ${formatBytes(disk.totalBytes)}` : ''} — model weights live
+        here, alongside everything else on the phone.
+      </Text>
+      {disk.totalBytes > 0 && (
+        <View style={[styles.meter, { backgroundColor: theme.bgInput }]}>
+          <View
+            style={[styles.meterFill, { width: `${usedFraction * 100}%`, backgroundColor: theme.accent }]}
+          />
+        </View>
+      )}
+    </View>
+  );
+}
+
+function ModelCard({ item, index }: { item: CatalogModel; index: number }) {
   const theme = useTheme();
   const activeModelId = useSettingsStore((s) => s.activeModelId);
   const setActiveModel = useSettingsStore((s) => s.setActiveModel);
+  const downloaded = useSettingsStore((s) => s.downloadedModelIds.includes(item.id));
+  const forgetDownloadedModel = useSettingsStore((s) => s.forgetDownloadedModel);
+  const [deleting, setDeleting] = useState(false);
+
+  const isActive = item.id === activeModelId;
+
+  const handleDelete = () => {
+    Alert.alert(
+      `Delete ${item.label}?`,
+      'Removes the downloaded weights from this device to free space. You can re-download later.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => {
+            void (async () => {
+              setDeleting(true);
+              try {
+                const caps = await probeDownloadCapabilities(collectModelFileUrls(item.config));
+                if (!caps.canDelete) {
+                  Alert.alert(
+                    'Delete unavailable',
+                    'This build cannot remove cached weights — free space from device Settings instead.'
+                  );
+                  return;
+                }
+                await deleteModelFiles(collectModelFileUrls(item.config));
+                forgetDownloadedModel(item.id);
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              } catch (e) {
+                Alert.alert('Delete failed', (e as Error).message);
+              } finally {
+                setDeleting(false);
+              }
+            })();
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <Animated.View entering={FadeInDown.delay(index * 60).duration(260)}>
+      <Pressable
+        style={[
+          styles.card,
+          { borderColor: theme.border },
+          isActive && { borderColor: theme.accent, backgroundColor: theme.accentMuted },
+        ]}
+        onPress={() => {
+          Haptics.selectionAsync();
+          setActiveModel(item.id);
+        }}
+      >
+        <View style={styles.cardHeaderRow}>
+          <Text style={[styles.cardTitle, { color: theme.text }]}>{item.label}</Text>
+          {isActive && <Text style={[styles.activeBadge, { color: theme.accent }]}>ACTIVE</Text>}
+        </View>
+        <Text style={[styles.cardMeta, { color: theme.textMuted }]}>
+          {item.params} · {item.maker} · {item.license}
+        </Text>
+        <Text style={[styles.cardRole, { color: theme.text }]}>{item.role}</Text>
+        <Text style={[styles.cardRam, { color: theme.textMuted }]}>
+          Recommended: {item.recommendedRamGb}GB+ RAM
+          {downloaded ? ' · ✓ On device' : ''}
+        </Text>
+        {downloaded && (
+          <Pressable
+            style={[styles.deleteButton, { borderColor: theme.border }]}
+            disabled={deleting}
+            onPress={handleDelete}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete downloaded ${item.label} weights`}
+          >
+            <Text style={[styles.deleteText, { color: theme.danger }]}>
+              {deleting ? 'Deleting…' : 'Delete weights to free space'}
+            </Text>
+          </Pressable>
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export default function ModelsScreen() {
+  const theme = useTheme();
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -23,36 +152,8 @@ export default function ModelsScreen() {
         data={MODEL_CATALOG}
         keyExtractor={(m) => m.id}
         contentContainerStyle={styles.list}
-        renderItem={({ item, index }) => {
-          const isActive = item.id === activeModelId;
-          return (
-            <Animated.View entering={FadeInDown.delay(index * 60).duration(260)}>
-              <Pressable
-                style={[
-                  styles.card,
-                  { borderColor: theme.border },
-                  isActive && { borderColor: theme.accent, backgroundColor: theme.accentMuted },
-                ]}
-                onPress={() => {
-                  Haptics.selectionAsync();
-                  setActiveModel(item.id);
-                }}
-              >
-                <View style={styles.cardHeaderRow}>
-                  <Text style={[styles.cardTitle, { color: theme.text }]}>{item.label}</Text>
-                  {isActive && <Text style={[styles.activeBadge, { color: theme.accent }]}>ACTIVE</Text>}
-                </View>
-                <Text style={[styles.cardMeta, { color: theme.textMuted }]}>
-                  {item.params} · {item.maker} · {item.license}
-                </Text>
-                <Text style={[styles.cardRole, { color: theme.text }]}>{item.role}</Text>
-                <Text style={[styles.cardRam, { color: theme.textMuted }]}>
-                  Recommended: {item.recommendedRamGb}GB+ RAM
-                </Text>
-              </Pressable>
-            </Animated.View>
-          );
-        }}
+        ListHeaderComponent={<StorageSection />}
+        renderItem={({ item, index }) => <ModelCard item={item} index={index} />}
       />
     </SafeAreaView>
   );
@@ -63,6 +164,11 @@ const styles = StyleSheet.create({
   header: { fontSize: 22, fontWeight: '700', marginTop: 8 },
   subheader: { fontSize: 13, marginTop: 4, marginBottom: 12 },
   list: { paddingBottom: 24, gap: 12 },
+  storage: { borderWidth: 1, borderRadius: 12, padding: 14 },
+  storageTitle: { fontSize: 14, fontWeight: '700' },
+  storageText: { fontSize: 12, marginTop: 4 },
+  meter: { height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden' },
+  meterFill: { height: '100%', borderRadius: 3 },
   card: {
     borderWidth: 1,
     borderRadius: 12,
@@ -74,4 +180,12 @@ const styles = StyleSheet.create({
   cardMeta: { fontSize: 12, marginTop: 2 },
   cardRole: { fontSize: 13, marginTop: 6 },
   cardRam: { fontSize: 12, marginTop: 6 },
+  deleteButton: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingVertical: 8,
+    marginTop: 10,
+    alignItems: 'center',
+  },
+  deleteText: { fontSize: 13, fontWeight: '600' },
 });

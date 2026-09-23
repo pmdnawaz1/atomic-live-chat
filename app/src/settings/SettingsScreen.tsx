@@ -5,6 +5,7 @@ import * as Haptics from 'expo-haptics';
 import { PERSONAS } from '../personas';
 import { SEARCH_PROVIDERS } from '../search';
 import { useSettingsStore } from '../store/settingsStore';
+import { useMemoryStore } from '../store/memoryStore';
 import { PersonaId, SearchProviderId } from '../types';
 import { useTheme } from '../theme';
 
@@ -18,6 +19,11 @@ export default function SettingsScreen() {
   const setApiKey = useSettingsStore((s) => s.setApiKey);
 
   const [keyDraft, setKeyDraft] = useState('');
+  const [noteDraft, setNoteDraft] = useState('');
+
+  const pinnedNotes = useMemoryStore((s) => s.pinnedNotes);
+  const addNote = useMemoryStore((s) => s.addNote);
+  const removeNote = useMemoryStore((s) => s.removeNote);
 
   const provider = SEARCH_PROVIDERS[searchProviderId];
 
@@ -112,6 +118,43 @@ export default function SettingsScreen() {
                 />
               </View>
             )}
+
+            <Text style={[styles.sectionTitle, { color: theme.text }]}>Memory</Text>
+            <Text style={[styles.sectionHint, { color: theme.textMuted }]}>
+              Pinned facts ride along with every new reply and survive trimming and compaction.
+            </Text>
+            {pinnedNotes.map((note, i) => (
+              <View key={`${i}-${note}`} style={[styles.row, { borderColor: theme.border }]}>
+                <Text style={[styles.rowDesc, { color: theme.text }]}>{note}</Text>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    removeNote(i);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove memory note ${i + 1}`}
+                >
+                  <Text style={[styles.removeText, { color: theme.danger }]}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
+              placeholder="Pin a fact, e.g. My dog's name is Biscuit"
+              placeholderTextColor={theme.textMuted}
+              autoCapitalize="sentences"
+              autoCorrect
+              value={noteDraft}
+              onChangeText={setNoteDraft}
+              onSubmitEditing={() => {
+                if (noteDraft.trim()) {
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  addNote(noteDraft);
+                }
+                setNoteDraft('');
+              }}
+            />
           </View>
         )}
       />
@@ -133,6 +176,7 @@ const styles = StyleSheet.create({
   rowTitle: { fontSize: 14, fontWeight: '600' },
   rowDesc: { fontSize: 12, marginTop: 2 },
   keySection: { marginBottom: 24 },
+  removeText: { fontSize: 12, fontWeight: '600', marginTop: 6 },
   input: {
     borderRadius: 8,
     paddingHorizontal: 12,

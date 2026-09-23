@@ -46,21 +46,27 @@ export interface GroundingContext {
 /**
  * Runs a live web search + light page-fetch, straight from the device, and
  * assembles a context block + citation list to feed the local LLM.
+ *
+ * `totalChars` adapts to the active model's remaining context (see
+ * AssistantSession.preparePrompt) instead of the old fixed 1500-chars-per-page
+ * cap — pass nothing to keep the previous ~4500-char default.
  */
 export async function buildGroundingContext(
   query: string,
   providerId: SearchProviderId,
   apiKey?: string,
-  pagesToFetch = 3
+  pagesToFetch = 3,
+  totalChars = 4500
 ): Promise<GroundingContext> {
   const provider = SEARCH_PROVIDERS[providerId];
   const results = await provider.search(query, apiKey);
 
   const top = results.slice(0, pagesToFetch);
+  const perPage = Math.max(300, Math.floor(totalChars / Math.max(1, top.length)));
   const bodies = await Promise.all(
     top.map(async (r) => {
       try {
-        return await fetchPageText(r.url, 1500);
+        return await fetchPageText(r.url, perPage);
       } catch {
         return r.snippet;
       }

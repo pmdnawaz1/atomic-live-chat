@@ -6,10 +6,13 @@ import * as Haptics from 'expo-haptics';
 import ChatConversation from './ChatConversation';
 import ChatHistoryPanel from './ChatHistoryPanel';
 import ContextMeter from './ContextMeter';
+import ThreadSettingsSheet from './ThreadSettingsSheet';
 import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { PERSONAS } from '../personas';
 import { getModelById } from '../models/catalog';
+import { useOffline } from '../network/useOffline';
+import { exportThread } from '../export/exportThread';
 import { useTheme } from '../theme';
 
 export default function ChatScreen() {
@@ -29,6 +32,10 @@ export default function ChatScreen() {
   const model = getModelById(activeModelId);
 
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [compacting, setCompacting] = useState(false);
+  const [compactNonce, setCompactNonce] = useState(0);
+  const offline = useOffline();
 
   useEffect(() => {
     if (!activeThreadId) createThread(activePersonaId, activeModelId);
@@ -57,13 +64,21 @@ export default function ChatScreen() {
         >
           <Text style={styles.menuIcon}>☰</Text>
         </Pressable>
-        <View style={styles.headerTitles}>
+        <Pressable
+          style={styles.headerTitles}
+          onPress={() => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            setSettingsOpen(true);
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Conversation settings. ${persona.label}, ${model?.label ?? 'no model'}. Tap to change persona or model for this chat.`}
+        >
           <Text style={[styles.headerTitle, { color: theme.text }]}>
-            {persona.emoji} {persona.label}
+            {persona.emoji} {persona.label} ▾
           </Text>
           <Text style={[styles.headerSubtitle, { color: theme.textMuted }]}>{model?.label}</Text>
           <ContextMeter threadId={thread.id} />
-        </View>
+        </Pressable>
         <Pressable
           style={styles.newChatIconButton}
           onPress={() => {
@@ -78,11 +93,22 @@ export default function ChatScreen() {
         </Pressable>
       </Animated.View>
 
+      {offline && (
+        <View style={[styles.offlineBanner, { backgroundColor: theme.accentMuted }]}>
+          <Text style={[styles.offlineText, { color: theme.textMuted }]}>
+            You're offline — web search and grounding are paused. Chat still works.
+          </Text>
+        </View>
+      )}
+
       <ChatConversation
-        key={thread.id}
+        key={`${thread.id}:${thread.personaId}:${thread.modelId}`}
         threadId={thread.id}
         searchProviderId={searchProviderId}
         apiKey={apiKeys[searchProviderId]}
+        offline={offline}
+        compactNonce={compactNonce}
+        onCompactDone={() => setCompacting(false)}
       />
 
       <ChatHistoryPanel
@@ -95,6 +121,20 @@ export default function ChatScreen() {
         onNewChat={() => {
           createThread(activePersonaId, activeModelId);
           setHistoryOpen(false);
+        }}
+        onExportThread={(t) => {
+          void exportThread(t, 'md');
+        }}
+      />
+
+      <ThreadSettingsSheet
+        visible={settingsOpen}
+        threadId={thread.id}
+        compacting={compacting}
+        onClose={() => setSettingsOpen(false)}
+        onCompact={() => {
+          setCompacting(true);
+          setCompactNonce((n) => n + 1);
         }}
       />
     </SafeAreaView>
@@ -117,4 +157,6 @@ const styles = StyleSheet.create({
   headerTitle: { fontSize: 16, fontWeight: '700' },
   headerSubtitle: { fontSize: 11, marginTop: 1 },
   newChatIconButton: { width: 32, alignItems: 'center' },
+  offlineBanner: { paddingHorizontal: 14, paddingVertical: 6 },
+  offlineText: { fontSize: 12, textAlign: 'center' },
 });

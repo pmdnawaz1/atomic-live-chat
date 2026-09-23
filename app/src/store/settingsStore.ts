@@ -12,11 +12,18 @@ interface SettingsState {
   searchProviderId: SearchProviderId;
   /** Optional user-supplied keys for Brave/Tavily. Stored on-device only. */
   apiKeys: Partial<Record<SearchProviderId, string>>;
+  /** Model ids whose weights have been seen ready on this device. */
+  downloadedModelIds: string[];
+  /** First-run onboarding completed. Absent (older installs) counts as false. */
+  hasOnboarded: boolean;
   setActivePersona: (id: PersonaId) => void;
   setActiveModel: (id: string) => void;
   setSearchProvider: (id: SearchProviderId) => void;
   setApiKey: (provider: SearchProviderId, key: string) => void;
   clearApiKey: (provider: SearchProviderId) => void;
+  markModelDownloaded: (id: string) => void;
+  forgetDownloadedModel: (id: string) => void;
+  setOnboarded: (value: boolean) => void;
 }
 
 export const useSettingsStore = create<SettingsState>()(
@@ -26,6 +33,8 @@ export const useSettingsStore = create<SettingsState>()(
       activeModelId: DEFAULT_MODEL_ID,
       searchProviderId: DEFAULT_SEARCH_PROVIDER,
       apiKeys: {},
+      downloadedModelIds: [],
+      hasOnboarded: false,
       setActivePersona: (id) => set({ activePersonaId: id }),
       setActiveModel: (id) => set({ activeModelId: id }),
       setSearchProvider: (id) => set({ searchProviderId: id }),
@@ -37,6 +46,15 @@ export const useSettingsStore = create<SettingsState>()(
           delete next[provider];
           return { apiKeys: next };
         }),
+      markModelDownloaded: (id) =>
+        set((state) =>
+          state.downloadedModelIds.includes(id)
+            ? state
+            : { downloadedModelIds: [...state.downloadedModelIds, id] }
+        ),
+      forgetDownloadedModel: (id) =>
+        set((state) => ({ downloadedModelIds: state.downloadedModelIds.filter((m) => m !== id) })),
+      setOnboarded: (value) => set({ hasOnboarded: value }),
     }),
     {
       name: 'settings',
