@@ -212,14 +212,11 @@ These were not in the ledger above. All paths are under `app/src/`.
 - **Citations don't survive a reseed** (`chat/AssistantSession.tsx`
   `seedFromPath`, `chat/ChatConversation.tsx`). Only `role`/`content` are
   carried into a rebuilt session, so branch switches lose citation metadata.
-- **Encryption-key code needs a device check** (`store/storage.ts`).
-  `SecureStore.getItem`/`setItem` and `Crypto.getRandomBytes` are called
-  synchronously at import time. The documented API for these Expo modules has
-  historically been async (`getItemAsync`/`setItemAsync`/
-  `getRandomBytesAsync`) — if the installed SDK versions don't expose sync
-  variants, this crashes at launch before any screen renders. Unverifiable in
-  this environment (no JS toolchain, no device); confirm on the first real
-  build. Highest-severity unverified item after branching.
+- **Encryption-key sync calls — resolved against SDK 57 docs.**
+  `SecureStore.getItem`/`setItem` and `Crypto.getRandomBytes` (the sync
+  variants used in `store/storage.ts`) are documented current API in Expo SDK
+  57 (alongside the `*Async` forms), so no launch crash is expected from
+  them. First-device run still confirms it in practice (see TRACKING #1).
 - **No offline detection** (`package.json`). No `netinfo`/`expo-network`
   dependency, so the PLAN.md v1 promise ("browser/search gray out without
   connectivity") can't be implemented — currently nothing detects offline at

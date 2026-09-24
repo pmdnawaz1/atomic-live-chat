@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
+  Alert,
   AppState,
   KeyboardAvoidingView,
   NativeScrollEvent,
@@ -22,7 +23,9 @@ import DownloadBanner from './DownloadBanner';
 import SuggestedPrompts from './SuggestedPrompts';
 import MessageActionSheet, { MessageAction } from './MessageActionSheet';
 import SearchResultsSheet from './SearchResultsSheet';
-import { useAssistant } from '../llm/useAssistant';
+import CanvasSheet from './CanvasSheet';
+import type { AssistantSessionValue } from '../llm/useAssistant';
+import { isCustomModelId } from '../llm/llamaEngine';
 import { buildSeed, estimatePathChars } from '../llm/seed';
 import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
@@ -37,6 +40,14 @@ import {
 import { SEARCH_PROVIDERS } from '../search';
 import { fetchPageText } from '../search/readability';
 import { shareMessageFile } from '../export/exportThread';
+import { pickTextAttachment } from '../attachments';
+import {
+  cancelModelFetch,
+  collectModelFileUrls,
+  pauseModelFetch,
+  probeDownloadCapabilities,
+  resumeModelFetch,
+} from '../models/storage';
 import { notifyNow } from '../notifications';
 import { getCachedDraft, setCachedDraft, clearCachedDraft } from '../store/draftCache';
 import { useTheme } from '../theme';
@@ -59,6 +70,7 @@ export default function AssistantSession({
   threadId,
   personaId,
   modelId,
+  session,
   seed,
   autoSend,
   targetNodeId,
@@ -73,7 +85,8 @@ export default function AssistantSession({
   threadId: string;
   personaId: PersonaId;
   modelId: string;
-  seed: ReturnType<typeof buildSeed>;
+  /** Engine session — builtin ExecuTorch or llama.rn fallback, chosen by the caller. */
+  session: AssistantSessionValue;
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
@@ -101,11 +114,7 @@ export default function AssistantSession({
   const pinnedNotes = useMemoryStore((s) => s.pinnedNotes);
 
   const persona = PERSONAS[personaId];
-  const { isReady, error, downloadProgress, sendMessage, stop, catalogModel } = useAssistant(
-    modelId,
-    personaId,
-    seed
-  );
+  const { isReady, error, downloadProgress, sendMessage, stop, modelLabel } = session;
 
   const [input, setInput] = useState(prefillInput ?? getCachedDraft(threadId) ?? draft ?? '');
   const [sending, setSending] = useState(false);
@@ -118,9 +127,46 @@ export default function AssistantSession({
     null
   );
   const [searching, setSearching] = useState(false);
+  const [canvas, setCanvas] = useState<{ title: string; text: string } | null>(null);
   const [showJump, setShowJump] = useState(false);
   const listRef = useRef<FlashList<MessageNode>>(null);
   const autoSentRef = useRef(false);
+  const [fetchCaps, setFetchCaps] = useState<{
+    canPause: boolean;
+    canResume: boolean;
+    canCancel: boolean;
+  } | null>(null);
+  const [fetchPaused, setFetchPaused] = useState(false);
+
+  // Download controls (pause/resume/cancel) appear only for catalog models
+  // and only when the fetcher actually exposes them — custom local GGUF
+  // files have nothing to pause, so the banner stays as-is for them.
+  const modelUrls = useMemo(() => {
+    if (isCustomModelId(modelId)) return [];
+    const config = getModelById(modelId)?.config;
+    return config ? collectModelFileUrls(config) : [];
+  }, [modelId]);
+
+  useEffect(() => {
+    if (modelUrls.length === 0) {
+      setFetchCaps(null);
+      return;
+    }
+    void probeDownloadCapabilities(modelUrls).then(setFetchCaps);
+  }, [modelUrls]);
+
+  const runFetchOp = async (
+    label: string,
+    op: (urls: string[]) => Promise<void>,
+    onDone?: () => void
+  ) => {
+    try {
+      await op(modelUrls);
+      onDone?.();
+    } catch (e) {
+      Alert.alert(label, (e as Error).message);
+    }
+  };
   const readyRef = useRef(isReady);
   const draftRef = useRef(input);
   const compactHandledRef = useRef(0);
@@ -144,16 +190,22 @@ export default function AssistantSession({
     [navigation]
   );
 
-  // First time the model becomes ready, its weights are on this device.
+  const openCanvas = useCallback((content: string, language?: string) => {
+    Haptics.selectionAsync();
+    setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content });
+  }, []);
+
+  // First time a catalog model becomes ready, its weights are on this
+  // device. Custom GGUF files are local by definition — nothing to mark.
   useEffect(() => {
-    if (isReady && !readyRef.current) {
+    if (isReady && !readyRef.current && !isCustomModelId(modelId)) {
       markModelDownloaded(modelId);
       if (downloadProgress > 0) {
-        void notifyNow('Download complete', `${catalogModel.label} is ready to chat.`);
+        void notifyNow('Download complete', `${modelLabel} is ready to chat.`);
       }
     }
     readyRef.current = isReady;
-  }, [isReady, downloadProgress, markModelDownloaded, modelId, catalogModel.label]);
+  }, [isReady, downloadProgress, markModelDownloaded, modelId, modelLabel]);
 
   // Persist the unsent draft when this session unmounts (thread switch, branch
   // remount). Saves on blur too — persisting every keystroke would re-serialize
@@ -435,6 +487,14 @@ export default function AssistantSession({
     }
   };
 
+  const handleAttach = async () => {
+    const attachment = await pickTextAttachment();
+    if (attachment) {
+      setPendingContext(attachment);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+  };
+
   const handleUseAsContext = async (result: SearchResult) => {
     setSearchSheet(null);
     try {
@@ -503,13 +563,47 @@ export default function AssistantSession({
         <DownloadBanner
           label={
             downloadProgress < 1
-              ? `Downloading ${catalogModel.label}… ${Math.round(downloadProgress * 100)}%`
+              ? `Downloading ${modelLabel}… ${Math.round(downloadProgress * 100)}%`
               : 'Loading model…'
           }
           progress={downloadProgress}
         />
       )}
       {!!error && <DownloadBanner label={`Model error: ${error.message}`} progress={0} isError />}
+      {!isReady && !error && fetchCaps && (fetchCaps.canPause || fetchCaps.canCancel) && (
+        <View style={styles.fetchControls}>
+          {fetchCaps.canPause && !fetchPaused && (
+            <Pressable
+              style={styles.fetchButton}
+              onPress={() => void runFetchOp('Pause download', pauseModelFetch, () => setFetchPaused(true))}
+              accessibilityRole="button"
+              accessibilityLabel="Pause model download"
+            >
+              <Text style={[styles.fetchButtonText, { color: theme.accent }]}>⏸ Pause</Text>
+            </Pressable>
+          )}
+          {fetchCaps.canResume && fetchPaused && (
+            <Pressable
+              style={styles.fetchButton}
+              onPress={() => void runFetchOp('Resume download', resumeModelFetch, () => setFetchPaused(false))}
+              accessibilityRole="button"
+              accessibilityLabel="Resume model download"
+            >
+              <Text style={[styles.fetchButtonText, { color: theme.accent }]}>▶ Resume</Text>
+            </Pressable>
+          )}
+          {fetchCaps.canCancel && (
+            <Pressable
+              style={styles.fetchButton}
+              onPress={() => void runFetchOp('Cancel download', cancelModelFetch)}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel model download"
+            >
+              <Text style={[styles.fetchButtonText, { color: theme.danger }]}>× Cancel</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       {resuming && (
         <View style={styles.resumeRow}>
           <Text style={[styles.resumeText, { color: theme.textMuted }]}>
@@ -538,6 +632,7 @@ export default function AssistantSession({
                     setActionSheetFor(item);
                   }}
                   onOpenUrl={openUrl}
+                  onOpenCanvas={openCanvas}
                   versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
                   versionCount={siblings.length > 1 ? siblings.length : undefined}
                   onPrevVersion={() => handleSwitchSibling(item, -1)}
@@ -590,6 +685,7 @@ export default function AssistantSession({
           onSubmit={handleSend}
           onStop={stop}
           onBlur={saveDraft}
+          onAttach={() => void handleAttach()}
           canSend={canSend}
           busy={sending}
           groundingOn={groundingArmed}
@@ -617,6 +713,19 @@ export default function AssistantSession({
         }}
         onUseAsContext={handleUseAsContext}
       />
+      <CanvasSheet
+        visible={!!canvas}
+        title={canvas?.title ?? 'Canvas'}
+        initialText={canvas?.text ?? ''}
+        onClose={() => setCanvas(null)}
+        onUseAsContext={(label, text) => {
+          setPendingContext({
+            label,
+            block: `Canvas text for context — ${label}:\n${text}`,
+          });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }}
+      />
     </>
   );
 }
@@ -626,6 +735,14 @@ const styles = StyleSheet.create({
   listWrap: { flex: 1 },
   resumeRow: { alignItems: 'center', paddingVertical: 6 },
   resumeText: { fontSize: 12, fontStyle: 'italic' },
+  fetchControls: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
+    paddingVertical: 6,
+  },
+  fetchButton: { paddingHorizontal: 8, paddingVertical: 4 },
+  fetchButtonText: { fontSize: 13, fontWeight: '600' },
   jumpButton: {
     position: 'absolute',
     right: 16,

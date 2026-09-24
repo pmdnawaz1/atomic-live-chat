@@ -24,17 +24,41 @@ the full architecture and rationale.
 
 ```
 src/
-  chat/         chat UI (message list, input, streaming)
-  browser/      in-app WebView browser
+  account/      sign-in / registration UI (works against ../server; app is fully usable signed out)
+  attachments/  text-file picker → sent as context for the next reply
+  chat/         chat UI (message list, input, streaming, canvas editor, search-results sheet,
+                per-thread settings sheet, export actions)
+  browser/      in-app WebView browser (multi-tab; opened from citations/search results)
+  export/       thread/message export to .md/.pdf via the native share sheet
   search/       search providers (DuckDuckGo/Brave/Tavily), grounding/RAG glue
-  llm/          react-native-executorch wrapper (useAssistant hook)
-  models/       model catalog + model picker screen
-  personas/     system-prompt presets per use case
-  settings/     persona/model/search-provider settings screen
-  store/        zustand stores (chat threads, settings) backed by MMKV
-  navigation/   bottom-tab navigator
+  llm/          engine sessions: ExecuTorch builtin (useBuiltinAssistant) + llama.rn
+                fallback for user-registered GGUF files (llamaEngine)
+  models/       model catalog + picker screen, storage meter, custom GGUF registration
+  network/      offline detection hook (grounding/search pause when offline)
+  notifications/ local notifications (download complete, response ready)
+  onboarding/   first-run explainer, shown once
+  personas/     system-prompt presets per use case (+ composer slash commands)
+  settings/     persona/model/search-provider settings screen (+ pinned memory notes)
+  store/        zustand stores (chat threads, settings, memory) backed by MMKV
+  sync/         accounts/sync client (dirty-queue engine, token storage, share/import)
+  navigation/   bottom-tab navigator (plus onboarding gate)
+  theme/        light/dark theme
   types/        shared TypeScript types
 ```
+
+## Features beyond chat
+
+- **Per-thread persona/model switcher** — tap the chat header; the session remounts reseeded.
+- **Canvas** — open any code block in a full-screen editor (copy/share/use-as-context).
+- **Search results sheet** — the 🔍 action on a user message shows pickable results.
+- **Context tools** — "Compact conversation" summarization, pinned memory notes,
+  saved page/file context chips, slash commands (`/grammar /summarize /tldr /explain`).
+- **Model manager** — storage meter, on-device badges, delete-to-free-space,
+  pause/resume/cancel where the fetcher supports it, custom `.gguf` registration.
+- **Accounts & sync (optional)** — sign in to sync threads/settings/memory across
+  devices and create shareable read-only links. Everything else stays local; API
+  keys never leave the device. Server code lives in `../server` (see its README
+  and `../docs/plans/2026-09-23-backend-accounts-sync-share.md`).
 
 ## Running
 
@@ -58,6 +82,12 @@ The first time a chat screen loads, the active model's weights (tens/hundreds
 of MB) download from Hugging Face directly to the device and are cached —
 there's a progress banner while that happens. No model weights are ever
 committed to this repo.
+
+New native dependencies (`llama.rn`, `expo-document-picker`, `expo-print`,
+`expo-sharing`, `expo-notifications`, `expo-network`, `@shopify/flash-list`)
+had their versions estimated without a registry check — on a real machine run
+`npx expo install --fix` after install and let CI (`typecheck`, `lint`,
+`jest`) confirm the tree.
 
 ## Notes
 

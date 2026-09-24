@@ -97,6 +97,12 @@ export async function resumeModelFetch(urls: string[]): Promise<void> {
   await fetcher.resumeFetching(...urls);
 }
 
+export async function cancelModelFetch(urls: string[]): Promise<void> {
+  const fetcher = getFetcher();
+  if (typeof fetcher?.cancelFetching !== 'function') throw new Error('Cancel is not available.');
+  await fetcher.cancelFetching(...urls);
+}
+
 export interface DiskSpace {
   freeBytes: number;
   totalBytes: number;

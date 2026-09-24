@@ -39,8 +39,14 @@ export default function ChatScreen() {
   const setActiveThread = useChatStore((s) => s.setActiveThread);
 
   const thread = threads.find((t) => t.id === activeThreadId);
-  const persona = PERSONAS[activePersonaId];
-  const model = getModelById(activeModelId);
+  // Header reflects the thread's own persona/model (set at creation, changed
+  // via the sheet) — not the global defaults, which only seed new threads.
+  const persona = thread ? PERSONAS[thread.personaId] : PERSONAS[activePersonaId];
+  const model = thread ? getModelById(thread.modelId) : undefined;
+  const customModel = useSettingsStore((s) =>
+    thread ? s.customModels.find((m) => m.id === thread.modelId) : undefined
+  );
+  const modelLabel = model?.label ?? customModel?.label ?? 'Default model';
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -132,12 +138,12 @@ export default function ChatScreen() {
             setSettingsOpen(true);
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Conversation settings. ${persona.label}, ${model?.label ?? 'no model'}. Tap to change persona or model for this chat.`}
+          accessibilityLabel={`Conversation settings. ${persona.label}, ${modelLabel}. Tap to change persona or model for this chat.`}
         >
           <Text style={[styles.headerTitle, { color: theme.text }]}>
             {persona.emoji} {persona.label} ▾
           </Text>
-          <Text style={[styles.headerSubtitle, { color: theme.textMuted }]}>{model?.label}</Text>
+          <Text style={[styles.headerSubtitle, { color: theme.textMuted }]}>{modelLabel}</Text>
           <ContextMeter threadId={thread.id} />
         </Pressable>
         <Pressable

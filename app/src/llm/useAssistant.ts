@@ -23,7 +23,27 @@ export interface SeedMessage {
  * model *resource* changes, not when `options.initialMessages` changes, so
  * changing the seed alone won't rebuild an already-running session.
  */
-export function useAssistant(modelId: string, personaId: PersonaId, seedMessages: SeedMessage[] = []) {
+/**
+ * The minimal session contract every engine (ExecuTorch builtin, llama.rn
+ * fallback) must satisfy. AssistantSession is written against this, never
+ * against one engine's concrete hook.
+ */
+export interface AssistantSessionValue {
+  isReady: boolean;
+  error: Error | null;
+  downloadProgress: number;
+  sendMessage:
+    | ((text: string, onToken: (token: string) => void) => Promise<void>)
+    | undefined;
+  stop: (() => void) | undefined;
+  modelLabel: string;
+}
+
+export function useBuiltinAssistant(
+  modelId: string,
+  personaId: PersonaId,
+  seedMessages: SeedMessage[] = []
+): AssistantSessionValue {
   const catalogModel = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
   const persona = PERSONAS[personaId];
 
@@ -38,8 +58,11 @@ export function useAssistant(modelId: string, personaId: PersonaId, seedMessages
   const session = useLLMChatSession(catalogModel.config, { initialMessages });
 
   return {
-    ...session,
-    catalogModel,
-    persona,
+    isReady: session.isReady,
+    error: session.error ?? null,
+    downloadProgress: session.downloadProgress,
+    sendMessage: session.sendMessage,
+    stop: session.stop,
+    modelLabel: catalogModel.label,
   };
 }

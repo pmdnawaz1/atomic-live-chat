@@ -1,22 +1,55 @@
 import React, { useState } from 'react';
 import AssistantSession, { SessionRequest } from './AssistantSession';
 import { useChatStore } from '../store/chatStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { useBuiltinAssistant } from '../llm/useAssistant';
+import { isCustomModelId, isLlamaRnAvailable, useLlamaAssistant } from '../llm/llamaEngine';
 import { buildSeed } from '../llm/seed';
-import { SearchProviderId } from '../types';
+import { PERSONAS } from '../personas';
+import { ChatThread, SearchProviderId } from '../types';
+
+interface HostProps {
+  thread: ChatThread;
+  seed: ReturnType<typeof buildSeed>;
+  autoSend?: string;
+  targetNodeId?: string;
+  prefillInput?: string;
+  searchProviderId: SearchProviderId;
+  apiKey?: string;
+  offline: boolean;
+  compactNonce: number;
+  onCompactDone: () => void;
+  onRebuildSession: (request: SessionRequest) => void;
+}
+
+/** Builtin path: ExecuTorch session owned by this host, recreated per remount. */
+function BuiltinHost({ thread, seed, ...rest }: HostProps) {
+  const session = useBuiltinAssistant(thread.modelId, thread.personaId, seed);
+  return <AssistantSession threadId={thread.id} personaId={thread.personaId} modelId={thread.modelId} session={session} {...rest} />;
+}
+
+/** Fallback path: user-registered local GGUF via llama.rn. */
+function LlamaHost({ thread, seed, ...rest }: HostProps) {
+  const custom = useSettingsStore((s) => s.customModels.find((m) => m.id === thread.modelId));
+  const persona = PERSONAS[thread.personaId];
+  const session = useLlamaAssistant(
+    custom?.uri ?? '',
+    custom?.label ?? 'Custom model',
+    persona.systemPrompt,
+    seed
+  );
+  return <AssistantSession threadId={thread.id} personaId={thread.personaId} modelId={thread.modelId} session={session} {...rest} />;
+}
 
 /**
  * Thin wrapper that owns the "does the live LLM session need to be rebuilt"
- * decision. A branch jump (edit, regenerate, switching to a sibling version,
- * deleting the active branch) needs a fresh session reseeded with the new
- * path — react-native-executorch's chat session only appends, it can't
- * rewrite history in place (see docs/PHASE2_PLAN.md §1). Normal linear
- * growth (send a message, get a reply) reuses the same live session and
- * never touches this component's own state.
+ * decision (see previous design notes in git history). A branch jump needs a
+ * fresh session reseeded with the new path — neither engine can rewrite
+ * history in place. Normal linear growth reuses the same live session.
  *
- * `key={threadId}` on the parent's usage of this component handles the
- * "switched to a different thread" case for free (full remount, fresh
- * initial seed below); this component's own `epoch` state handles jumps
- * *within* one thread.
+ * `key={threadId…}` on the parent's usage handles thread switches; this
+ * component's own `epoch` state handles jumps *within* one thread. The engine
+ * (ExecuTorch vs llama.rn fallback) is picked per thread by model id.
  */
 export default function ChatConversation({
   threadId,
@@ -42,25 +75,26 @@ export default function ChatConversation({
 
   if (!thread) return null;
 
-  return (
-    <AssistantSession
-      key={epoch}
-      threadId={threadId}
-      personaId={thread.personaId}
-      modelId={thread.modelId}
-      seed={request.seed}
-      autoSend={request.autoSend}
-      targetNodeId={request.targetNodeId}
-      prefillInput={request.prefillInput}
-      searchProviderId={searchProviderId}
-      apiKey={apiKey}
-      offline={offline}
-      compactNonce={compactNonce}
-      onCompactDone={onCompactDone}
-      onRebuildSession={(req) => {
-        setRequest(req);
-        setEpoch((e) => e + 1);
-      }}
-    />
-  );
+  const onRebuildSession = (req: SessionRequest) => {
+    setRequest(req);
+    setEpoch((e) => e + 1);
+  };
+
+  const hostProps = {
+    searchProviderId,
+    apiKey,
+    offline,
+    compactNonce,
+    onCompactDone,
+    onRebuildSession,
+    seed: request.seed,
+    autoSend: request.autoSend,
+    targetNodeId: request.targetNodeId,
+    prefillInput: request.prefillInput,
+  };
+
+  if (isCustomModelId(thread.modelId) && isLlamaRnAvailable()) {
+    return <LlamaHost key={epoch} thread={thread} {...hostProps} />;
+  }
+  return <BuiltinHost key={epoch} thread={thread} {...hostProps} />;
 }

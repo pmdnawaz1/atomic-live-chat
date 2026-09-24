@@ -30,7 +30,17 @@ function StreamingCursor({ color }: { color: string }) {
   return <Animated.View style={[styles.cursor, { backgroundColor: color }, style]} />;
 }
 
-function CodeBlock({ content, language, theme }: { content: string; language?: string; theme: Theme }) {
+function CodeBlock({
+  content,
+  language,
+  theme,
+  onOpen,
+}: {
+  content: string;
+  language?: string;
+  theme: Theme;
+  onOpen?: (content: string, language?: string) => void;
+}) {
   const [copied, setCopied] = React.useState(false);
 
   const copy = async () => {
@@ -44,9 +54,21 @@ function CodeBlock({ content, language, theme }: { content: string; language?: s
     <View style={[styles.codeBlock, { backgroundColor: theme.bgCode }]}>
       <View style={styles.codeHeader}>
         <Text style={styles.codeLang}>{language || 'code'}</Text>
-        <Pressable onPress={copy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy code">
-          <Text style={styles.codeCopy}>{copied ? 'Copied ✓' : 'Copy'}</Text>
-        </Pressable>
+        <View style={styles.codeActions}>
+          {onOpen && (
+            <Pressable
+              onPress={() => onOpen(content, language)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Open in canvas editor"
+            >
+              <Text style={styles.codeCopy}>⤢ Open</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={copy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy code">
+            <Text style={styles.codeCopy}>{copied ? 'Copied ✓' : 'Copy'}</Text>
+          </Pressable>
+        </View>
       </View>
       <Text style={styles.codeText}>{content}</Text>
     </View>
@@ -109,6 +131,8 @@ interface MessageBubbleProps {
   onLongPress?: () => void;
   /** Opens a citation inside the app's browser tab. Defaults to the system browser. */
   onOpenUrl?: (url: string) => void;
+  /** Opens a code block in the canvas editor. */
+  onOpenCanvas?: (content: string, language?: string) => void;
   versionIndex?: number;
   versionCount?: number;
   onPrevVersion?: () => void;
@@ -120,6 +144,7 @@ function MessageBubble({
   isStreaming = false,
   onLongPress,
   onOpenUrl,
+  onOpenCanvas,
   versionIndex,
   versionCount,
   onPrevVersion,
@@ -138,10 +163,11 @@ function MessageBubble({
         content={trimFence(node.content)}
         language={node.sourceInfo}
         theme={theme}
+        onOpen={onOpenCanvas}
       />
     ),
     code_block: (node: { key: string; content: string }) => (
-      <CodeBlock key={node.key} content={trimFence(node.content)} theme={theme} />
+      <CodeBlock key={node.key} content={trimFence(node.content)} theme={theme} onOpen={onOpenCanvas} />
     ),
   };
 
@@ -207,6 +233,7 @@ function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
     prev.message === next.message &&
     prev.isStreaming === next.isStreaming &&
     prev.onOpenUrl === next.onOpenUrl &&
+    prev.onOpenCanvas === next.onOpenCanvas &&
     prev.versionIndex === next.versionIndex &&
     prev.versionCount === next.versionCount
   );
@@ -244,6 +271,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     backgroundColor: 'rgba(255,255,255,0.08)',
   },
+  codeActions: { flexDirection: 'row', gap: 12 },
   codeLang: { color: '#9ca3af', fontSize: 11, textTransform: 'lowercase' },
   codeCopy: { color: '#93c5fd', fontSize: 12, fontWeight: '600' },
   codeText: {

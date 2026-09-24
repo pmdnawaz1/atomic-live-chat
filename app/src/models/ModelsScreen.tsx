@@ -3,7 +3,9 @@ import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
+import * as DocumentPicker from 'expo-document-picker';
 import { MODEL_CATALOG, CatalogModel } from './catalog';
+import { isLlamaRnAvailable } from '../llm/llamaEngine';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
 import {
@@ -140,6 +142,44 @@ function ModelCard({ item, index }: { item: CatalogModel; index: number }) {
 
 export default function ModelsScreen() {
   const theme = useTheme();
+  const customModels = useSettingsStore((s) => s.customModels);
+  const addCustomModel = useSettingsStore((s) => s.addCustomModel);
+  const removeCustomModel = useSettingsStore((s) => s.removeCustomModel);
+
+  const pickGguf = async () => {
+    try {
+      const res = (await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+      })) as unknown as {
+        canceled?: boolean;
+        assets?: Array<{ uri?: unknown; name?: unknown; size?: unknown }>;
+      };
+      if (!res || res.canceled || !res.assets?.length) return;
+      const asset = res.assets[0]!;
+      const uri = typeof asset.uri === 'string' ? asset.uri : '';
+      const name = typeof asset.name === 'string' && asset.name ? asset.name : 'model.gguf';
+      if (!uri) {
+        Alert.alert('Could not read that file', 'The picker returned no usable file URI.');
+        return;
+      }
+      const register = () => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        addCustomModel({ label: name.replace(/\.gguf$/i, ''), uri });
+      };
+      if (!/\.gguf$/i.test(name)) {
+        Alert.alert(
+          'Not a .gguf file?',
+          `"${name}" doesn't end in .gguf. Only llama.rn-compatible GGUF weights work here.`,
+          [{ text: 'Cancel', style: 'cancel' }, { text: 'Add anyway', onPress: register }]
+        );
+        return;
+      }
+      register();
+    } catch (e) {
+      Alert.alert('Could not open the file picker', (e as Error).message);
+    }
+  };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>
@@ -153,6 +193,46 @@ export default function ModelsScreen() {
         keyExtractor={(m) => m.id}
         contentContainerStyle={styles.list}
         ListHeaderComponent={<StorageSection />}
+        ListFooterComponent={
+          <View style={[styles.custom, { borderColor: theme.border }]}>
+            <Text style={[styles.storageTitle, { color: theme.text }]}>Custom GGUF files</Text>
+            <Text style={[styles.storageText, { color: theme.textMuted }]}>
+              Register a local `.gguf` to use it through the llama.rn fallback engine
+              {!isLlamaRnAvailable() ? ' (llama.rn is not in this build yet — registration is saved for when it is)' : ''}.
+            </Text>
+            {customModels.map((m) => (
+              <View key={m.id} style={styles.customRow}>
+                <View style={styles.customText}>
+                  <Text style={[styles.cardTitle, { color: theme.text }]} numberOfLines={1}>
+                    {m.label}
+                  </Text>
+                  <Text style={[styles.cardRam, { color: theme.textMuted }]} numberOfLines={1}>
+                    {m.uri}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    Haptics.selectionAsync();
+                    removeCustomModel(m.id);
+                  }}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove custom model ${m.label}`}
+                >
+                  <Text style={[styles.deleteText, { color: theme.danger }]}>Remove</Text>
+                </Pressable>
+              </View>
+            ))}
+            <Pressable
+              style={[styles.deleteButton, { borderColor: theme.border }]}
+              onPress={() => void pickGguf()}
+              accessibilityRole="button"
+              accessibilityLabel="Register a local GGUF file"
+            >
+              <Text style={[styles.deleteText, { color: theme.accent }]}>+ Register .gguf file</Text>
+            </Pressable>
+          </View>
+        }
         renderItem={({ item, index }) => <ModelCard item={item} index={index} />}
       />
     </SafeAreaView>
@@ -167,6 +247,9 @@ const styles = StyleSheet.create({
   storage: { borderWidth: 1, borderRadius: 12, padding: 14 },
   storageTitle: { fontSize: 14, fontWeight: '700' },
   storageText: { fontSize: 12, marginTop: 4 },
+  custom: { borderWidth: 1, borderRadius: 12, padding: 14 },
+  customRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  customText: { flex: 1 },
   meter: { height: 6, borderRadius: 3, marginTop: 8, overflow: 'hidden' },
   meterFill: { height: '100%', borderRadius: 3 },
   card: {

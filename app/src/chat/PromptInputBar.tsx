@@ -138,6 +138,7 @@ export default function PromptInputBar({
   onSubmit,
   onStop,
   onBlur,
+  onAttach,
   canSend,
   busy,
   groundingOn,
@@ -150,6 +151,7 @@ export default function PromptInputBar({
   onSubmit: () => void;
   onStop?: () => void;
   onBlur?: () => void;
+  onAttach?: () => void;
   canSend: boolean;
   busy: boolean;
   groundingOn: boolean;
@@ -190,6 +192,17 @@ export default function PromptInputBar({
       )}
       <View style={[styles.inputRow, { borderTopColor: theme.border, backgroundColor: theme.bg }]}>
         <GroundingToggle active={groundingOn} disabled={groundingDisabled} onPress={onToggleGrounding} />
+        {onAttach && (
+          <Pressable
+            style={styles.attachButton}
+            onPress={onAttach}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel="Attach a text file as context"
+          >
+            <Text style={styles.attachText}>📎</Text>
+          </Pressable>
+        )}
         <TextInput
           style={[styles.input, { backgroundColor: theme.bgInput, color: theme.text }]}
           value={value}
@@ -223,6 +236,14 @@ const styles = StyleSheet.create({
   },
   groundingToggleText: { fontSize: 18 },
   toggleDisabled: { opacity: 0.45 },
+  attachButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachText: { fontSize: 18 },
   pasteChip: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -6,6 +6,19 @@ import { DEFAULT_MODEL_ID } from '../models/catalog';
 import { DEFAULT_SEARCH_PROVIDER } from '../search';
 import { zustandMmkvStorage } from './storage';
 
+export interface CustomModel {
+  /** `custom:<unique>` — see `llm/llamaEngine`. */
+  id: string;
+  label: string;
+  /** Local file URI of the `.gguf` weights. */
+  uri: string;
+  addedAt: number;
+}
+
+function newCustomId(): string {
+  return `custom:${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 interface SettingsState {
   activePersonaId: PersonaId;
   activeModelId: string;
@@ -16,6 +29,10 @@ interface SettingsState {
   downloadedModelIds: string[];
   /** First-run onboarding completed. Absent (older installs) counts as false. */
   hasOnboarded: boolean;
+  /** User-registered GGUF files for the llama.rn fallback engine. */
+  customModels: CustomModel[];
+  addCustomModel: (model: Omit<CustomModel, 'id' | 'addedAt'>) => string;
+  removeCustomModel: (id: string) => void;
   setActivePersona: (id: PersonaId) => void;
   setActiveModel: (id: string) => void;
   setSearchProvider: (id: SearchProviderId) => void;
@@ -35,6 +52,7 @@ export const useSettingsStore = create<SettingsState>()(
       apiKeys: {},
       downloadedModelIds: [],
       hasOnboarded: false,
+      customModels: [],
       setActivePersona: (id) => set({ activePersonaId: id }),
       setActiveModel: (id) => set({ activeModelId: id }),
       setSearchProvider: (id) => set({ searchProviderId: id }),
@@ -55,6 +73,13 @@ export const useSettingsStore = create<SettingsState>()(
       forgetDownloadedModel: (id) =>
         set((state) => ({ downloadedModelIds: state.downloadedModelIds.filter((m) => m !== id) })),
       setOnboarded: (value) => set({ hasOnboarded: value }),
+      addCustomModel: (model) => {
+        const full: CustomModel = { ...model, id: newCustomId(), addedAt: Date.now() };
+        set((state) => ({ customModels: [...state.customModels, full] }));
+        return full.id;
+      },
+      removeCustomModel: (id) =>
+        set((state) => ({ customModels: state.customModels.filter((m) => m.id !== id) })),
     }),
     {
       name: 'settings',

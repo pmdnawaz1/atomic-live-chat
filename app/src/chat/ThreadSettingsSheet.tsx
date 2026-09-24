@@ -5,6 +5,8 @@ import * as Haptics from 'expo-haptics';
 import { PERSONAS } from '../personas';
 import { MODEL_CATALOG } from '../models/catalog';
 import { useChatStore } from '../store/chatStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { isLlamaRnAvailable } from '../llm/llamaEngine';
 import { PersonaId } from '../types';
 import { useTheme } from '../theme';
 
@@ -31,6 +33,7 @@ export default function ThreadSettingsSheet({
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
   const setThreadPersona = useChatStore((s) => s.setThreadPersona);
   const setThreadModel = useChatStore((s) => s.setThreadModel);
+  const customModels = useSettingsStore((s) => s.customModels);
 
   if (!thread) return null;
 
@@ -95,6 +98,45 @@ export default function ThreadSettingsSheet({
                   </Pressable>
                 );
               })}
+
+              {customModels.length > 0 && (
+                <>
+                  <Text style={[styles.section, { color: theme.text }]}>
+                    Custom GGUF (llama.rn fallback)
+                  </Text>
+                  {!isLlamaRnAvailable() && (
+                    <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
+                      llama.rn isn't in this build, so custom models fall back to the default
+                      model until a build includes it.
+                    </Text>
+                  )}
+                  {customModels.map((m) => {
+                    const active = m.id === thread.modelId;
+                    return (
+                      <Pressable
+                        key={m.id}
+                        style={[
+                          styles.row,
+                          { borderColor: theme.border },
+                          active && { borderColor: theme.accent, backgroundColor: theme.accentMuted },
+                        ]}
+                        onPress={() => {
+                          Haptics.selectionAsync();
+                          setThreadModel(threadId, m.id);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={`${m.label} custom model${active ? ', selected' : ''}`}
+                      >
+                        <Text style={[styles.rowTitle, { color: theme.text }]}>{m.label}</Text>
+                        <Text style={[styles.rowDesc, { color: theme.textMuted }]} numberOfLines={1}>
+                          {m.uri}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              )}
 
               <Text style={[styles.section, { color: theme.text }]}>Context</Text>
               <Pressable
