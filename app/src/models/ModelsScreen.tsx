@@ -29,8 +29,7 @@ function StorageSection() {
   // below still works, we just can't show the meter.
   if (!disk) return null;
 
-  const usedFraction =
-    disk.totalBytes > 0 ? Math.min(1, 1 - disk.freeBytes / disk.totalBytes) : 0;
+  const usedFraction = disk.totalBytes > 0 ? Math.min(1, 1 - disk.freeBytes / disk.totalBytes) : 0;
 
   return (
     <View style={[styles.storage, { borderColor: theme.border }]}>
@@ -43,7 +42,10 @@ function StorageSection() {
       {disk.totalBytes > 0 && (
         <View style={[styles.meter, { backgroundColor: theme.bgInput }]}>
           <View
-            style={[styles.meterFill, { width: `${usedFraction * 100}%`, backgroundColor: theme.accent }]}
+            style={[
+              styles.meterFill,
+              { width: `${usedFraction * 100}%`, backgroundColor: theme.accent },
+            ]}
           />
         </View>
       )}
@@ -153,7 +155,7 @@ export default function ModelsScreen() {
         copyToCacheDirectory: true,
       })) as unknown as {
         canceled?: boolean;
-        assets?: Array<{ uri?: unknown; name?: unknown; size?: unknown }>;
+        assets?: { uri?: unknown; name?: unknown; size?: unknown }[];
       };
       if (!res || res.canceled || !res.assets?.length) return;
       const asset = res.assets[0]!;
@@ -171,7 +173,10 @@ export default function ModelsScreen() {
         Alert.alert(
           'Not a .gguf file?',
           `"${name}" doesn't end in .gguf. Only llama.rn-compatible GGUF weights work here.`,
-          [{ text: 'Cancel', style: 'cancel' }, { text: 'Add anyway', onPress: register }]
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Add anyway', onPress: register },
+          ]
         );
         return;
       }
@@ -185,8 +190,7 @@ export default function ModelsScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>
       <Text style={[styles.header, { color: theme.text }]}>Models</Text>
       <Text style={[styles.subheader, { color: theme.textMuted }]}>
-        Weights download to this device on first use and stay local — nothing is uploaded
-        anywhere.
+        Weights download to this device on first use and stay local — nothing is uploaded anywhere.
       </Text>
       <FlatList
         data={MODEL_CATALOG}
@@ -198,7 +202,10 @@ export default function ModelsScreen() {
             <Text style={[styles.storageTitle, { color: theme.text }]}>Custom GGUF files</Text>
             <Text style={[styles.storageText, { color: theme.textMuted }]}>
               Register a local `.gguf` to use it through the llama.rn fallback engine
-              {!isLlamaRnAvailable() ? ' (llama.rn is not in this build yet — registration is saved for when it is)' : ''}.
+              {!isLlamaRnAvailable()
+                ? ' (llama.rn is not in this build yet — registration is saved for when it is)'
+                : ''}
+              .
             </Text>
             {customModels.map((m) => (
               <View key={m.id} style={styles.customRow}>
@@ -229,7 +236,9 @@ export default function ModelsScreen() {
               accessibilityRole="button"
               accessibilityLabel="Register a local GGUF file"
             >
-              <Text style={[styles.deleteText, { color: theme.accent }]}>+ Register .gguf file</Text>
+              <Text style={[styles.deleteText, { color: theme.accent }]}>
+                + Register .gguf file
+              </Text>
             </Pressable>
           </View>
         }

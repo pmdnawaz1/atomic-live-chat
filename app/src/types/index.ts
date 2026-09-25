@@ -1,9 +1,4 @@
-export type PersonaId =
-  | 'general'
-  | 'health'
-  | 'psychological'
-  | 'philosophy'
-  | 'grammar';
+export type PersonaId = 'general' | 'health' | 'psychological' | 'philosophy' | 'grammar';
 
 export interface Persona {
   id: PersonaId;

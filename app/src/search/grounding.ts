@@ -1,7 +1,6 @@
-import { SearchResult } from '../types';
+import { SearchResult, SearchProviderId } from '../types';
 import { SEARCH_PROVIDERS } from './index';
 import { fetchPageText } from './readability';
-import { SearchProviderId } from '../types';
 
 /**
  * Word-boundary patterns — deliberately NOT substring matching: a plain

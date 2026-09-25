@@ -25,7 +25,15 @@ interface HostProps {
 /** Builtin path: ExecuTorch session owned by this host, recreated per remount. */
 function BuiltinHost({ thread, seed, ...rest }: HostProps) {
   const session = useBuiltinAssistant(thread.modelId, thread.personaId, seed);
-  return <AssistantSession threadId={thread.id} personaId={thread.personaId} modelId={thread.modelId} session={session} {...rest} />;
+  return (
+    <AssistantSession
+      threadId={thread.id}
+      personaId={thread.personaId}
+      modelId={thread.modelId}
+      session={session}
+      {...rest}
+    />
+  );
 }
 
 /** Fallback path: user-registered local GGUF via llama.rn. */
@@ -38,7 +46,15 @@ function LlamaHost({ thread, seed, ...rest }: HostProps) {
     persona.systemPrompt,
     seed
   );
-  return <AssistantSession threadId={thread.id} personaId={thread.personaId} modelId={thread.modelId} session={session} {...rest} />;
+  return (
+    <AssistantSession
+      threadId={thread.id}
+      personaId={thread.personaId}
+      modelId={thread.modelId}
+      session={session}
+      {...rest}
+    />
+  );
 }
 
 /**

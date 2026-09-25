@@ -65,7 +65,12 @@ function CodeBlock({
               <Text style={styles.codeCopy}>⤢ Open</Text>
             </Pressable>
           )}
-          <Pressable onPress={copy} hitSlop={8} accessibilityRole="button" accessibilityLabel="Copy code">
+          <Pressable
+            onPress={copy}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Copy code"
+          >
             <Text style={styles.codeCopy}>{copied ? 'Copied ✓' : 'Copy'}</Text>
           </Pressable>
         </View>
@@ -98,7 +103,9 @@ function VersionNav({
         accessibilityRole="button"
         accessibilityLabel="Previous version"
       >
-        <Text style={[styles.versionNavArrow, { color: index === 0 ? theme.textMuted : theme.accent }]}>
+        <Text
+          style={[styles.versionNavArrow, { color: index === 0 ? theme.textMuted : theme.accent }]}
+        >
           ‹
         </Text>
       </Pressable>
@@ -153,8 +160,7 @@ function MessageBubble({
   const theme = useTheme();
   const isUser = message.role === 'user';
 
-  const trimFence = (content: string) =>
-    content.endsWith('\n') ? content.slice(0, -1) : content;
+  const trimFence = (content: string) => (content.endsWith('\n') ? content.slice(0, -1) : content);
 
   const markdownRules = {
     fence: (node: { key: string; content: string; sourceInfo?: string }) => (
@@ -167,7 +173,12 @@ function MessageBubble({
       />
     ),
     code_block: (node: { key: string; content: string }) => (
-      <CodeBlock key={node.key} content={trimFence(node.content)} theme={theme} onOpen={onOpenCanvas} />
+      <CodeBlock
+        key={node.key}
+        content={trimFence(node.content)}
+        theme={theme}
+        onOpen={onOpenCanvas}
+      />
     ),
   };
 
@@ -214,15 +225,18 @@ function MessageBubble({
             </View>
           )}
         </Pressable>
-        {versionIndex !== undefined && versionCount !== undefined && onPrevVersion && onNextVersion && (
-          <VersionNav
-            index={versionIndex}
-            count={versionCount}
-            onPrev={onPrevVersion}
-            onNext={onNextVersion}
-            isUser={isUser}
-          />
-        )}
+        {versionIndex !== undefined &&
+          versionCount !== undefined &&
+          onPrevVersion &&
+          onNextVersion && (
+            <VersionNav
+              index={versionIndex}
+              count={versionCount}
+              onPrev={onPrevVersion}
+              onNext={onNextVersion}
+              isUser={isUser}
+            />
+          )}
       </View>
     </Animated.View>
   );
@@ -280,7 +294,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     padding: 10,
   },
-  versionNav: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4, paddingHorizontal: 4 },
+  versionNav: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+    paddingHorizontal: 4,
+  },
   versionNavUser: { justifyContent: 'flex-end' },
   versionNavAssistant: { justifyContent: 'flex-start' },
   versionNavArrow: { fontSize: 16, fontWeight: '700', paddingHorizontal: 4 },

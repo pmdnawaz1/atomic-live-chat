@@ -219,7 +219,7 @@ export default function BrowserScreen() {
       {offline ? (
         <View style={styles.offlineWrap}>
           <Text style={[styles.offlineText, { color: theme.textMuted }]}>
-            You're offline. Browsing will resume when connectivity returns.
+            You&apos;re offline. Browsing will resume when connectivity returns.
           </Text>
         </View>
       ) : (

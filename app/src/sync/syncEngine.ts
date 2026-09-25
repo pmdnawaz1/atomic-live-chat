@@ -137,7 +137,7 @@ let inFlight: Promise<string> | null = null;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 /** True while pull results are being written to local stores (not user edits). */
 let applyingRemote = false;
-let unsubscribers: Array<() => void> = [];
+let unsubscribers: (() => void)[] = [];
 let appStateSubscription: { remove(): void } | null = null;
 
 function settingsTriple(s: {

@@ -191,7 +191,11 @@ export default function PromptInputBar({
         </View>
       )}
       <View style={[styles.inputRow, { borderTopColor: theme.border, backgroundColor: theme.bg }]}>
-        <GroundingToggle active={groundingOn} disabled={groundingDisabled} onPress={onToggleGrounding} />
+        <GroundingToggle
+          active={groundingOn}
+          disabled={groundingDisabled}
+          onPress={onToggleGrounding}
+        />
         {onAttach && (
           <Pressable
             style={styles.attachButton}

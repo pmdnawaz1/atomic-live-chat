@@ -67,7 +67,10 @@ export default function SearchResultsSheet({
                     [{index + 1}] {item.title}
                   </Text>
                   {!!item.snippet && (
-                    <Text style={[styles.cardSnippet, { color: theme.textMuted }]} numberOfLines={3}>
+                    <Text
+                      style={[styles.cardSnippet, { color: theme.textMuted }]}
+                      numberOfLines={3}
+                    >
                       {item.snippet}
                     </Text>
                   )}
@@ -103,7 +106,9 @@ export default function SearchResultsSheet({
                       accessibilityRole="button"
                       accessibilityLabel={`Use result ${index + 1} as context for next reply`}
                     >
-                      <Text style={[styles.actionText, { color: theme.accent }]}>Use as context</Text>
+                      <Text style={[styles.actionText, { color: theme.accent }]}>
+                        Use as context
+                      </Text>
                     </Pressable>
                   </View>
                 </View>

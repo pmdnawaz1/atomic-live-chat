@@ -10,8 +10,7 @@ import { PersonaId, SearchProviderId } from '../types';
 import { useTheme } from '../theme';
 import AuthScreen from '../account/AuthScreen';
 import { useSessionStore } from '../sync/sessionStore';
-import { useSyncStore } from '../sync/syncEngine';
-import { deleteAccountEverywhere } from '../sync/syncEngine';
+import { useSyncStore, deleteAccountEverywhere } from '../sync/syncEngine';
 
 export default function SettingsScreen() {
   const theme = useTheme();
@@ -99,7 +98,7 @@ export default function SettingsScreen() {
 
             <Text style={[styles.sectionTitle, { color: theme.text }]}>Persona</Text>
             <Text style={[styles.sectionHint, { color: theme.textMuted }]}>
-              Changes the assistant's system prompt and default model per use case.
+              Changes the assistant&apos;s system prompt and default model per use case.
             </Text>
             {Object.values(PERSONAS).map((persona) => {
               const isActive = persona.id === activePersonaId;

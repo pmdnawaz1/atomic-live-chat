@@ -106,7 +106,7 @@ export default function ThreadSettingsSheet({
                   </Text>
                   {!isLlamaRnAvailable() && (
                     <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
-                      llama.rn isn't in this build, so custom models fall back to the default
+                      llama.rn isn&apos;t in this build, so custom models fall back to the default
                       model until a build includes it.
                     </Text>
                   )}
@@ -118,7 +118,10 @@ export default function ThreadSettingsSheet({
                         style={[
                           styles.row,
                           { borderColor: theme.border },
-                          active && { borderColor: theme.accent, backgroundColor: theme.accentMuted },
+                          active && {
+                            borderColor: theme.accent,
+                            backgroundColor: theme.accentMuted,
+                          },
                         ]}
                         onPress={() => {
                           Haptics.selectionAsync();
@@ -129,7 +132,10 @@ export default function ThreadSettingsSheet({
                         accessibilityLabel={`${m.label} custom model${active ? ', selected' : ''}`}
                       >
                         <Text style={[styles.rowTitle, { color: theme.text }]}>{m.label}</Text>
-                        <Text style={[styles.rowDesc, { color: theme.textMuted }]} numberOfLines={1}>
+                        <Text
+                          style={[styles.rowDesc, { color: theme.textMuted }]}
+                          numberOfLines={1}
+                        >
                           {m.uri}
                         </Text>
                       </Pressable>
@@ -154,8 +160,8 @@ export default function ThreadSettingsSheet({
                   {compacting ? 'Compacting…' : '🗜 Compact conversation'}
                 </Text>
                 <Text style={[styles.rowDesc, { color: theme.textMuted }]}>
-                  Ask the model to summarize this thread, then replace the history with the
-                  summary to free context space.
+                  Ask the model to summarize this thread, then replace the history with the summary
+                  to free context space.
                 </Text>
               </Pressable>
 
@@ -171,7 +177,7 @@ export default function ThreadSettingsSheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { ...StyleSheet.absoluteFillObject },
+  backdrop: { ...StyleSheet.absoluteFill },
   sheetWrap: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     borderTopLeftRadius: 16,

@@ -48,7 +48,9 @@ async function initContext(modelUri: string): Promise<any> {
   const mod = getLlamaModule();
   if (!mod) throw new Error('llama.rn is not installed in this build.');
   const init =
-    mod.initLlama ?? mod.default?.initLlama ?? (mod.LlamaContext ? (o: any) => new mod.LlamaContext(o) : null);
+    mod.initLlama ??
+    mod.default?.initLlama ??
+    (mod.LlamaContext ? (o: any) => new mod.LlamaContext(o) : null);
   if (typeof init !== 'function') {
     throw new Error('This llama.rn version exposes no known initializer.');
   }
@@ -108,9 +110,7 @@ export interface LlamaSession {
   error: Error | null;
   /** Local files don't download — 1 when ready, 0 while loading. */
   downloadProgress: number;
-  sendMessage:
-    | ((text: string, onToken: (token: string) => void) => Promise<void>)
-    | undefined;
+  sendMessage: ((text: string, onToken: (token: string) => void) => Promise<void>) | undefined;
   stop: (() => void) | undefined;
   modelLabel: string;
 }
@@ -171,19 +171,16 @@ export function useLlamaAssistant(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelUri]);
 
-  const sendMessage = useCallback(
-    async (text: string, onToken: (token: string) => void) => {
-      const ctx = ctxRef.current;
-      if (!ctx) throw new Error('Custom model is not ready yet.');
-      const response = await generate(ctx, systemRef.current, historyRef.current, text, onToken);
-      historyRef.current = [
-        ...historyRef.current,
-        { role: 'user', content: text },
-        { role: 'assistant', content: response },
-      ];
-    },
-    []
-  );
+  const sendMessage = useCallback(async (text: string, onToken: (token: string) => void) => {
+    const ctx = ctxRef.current;
+    if (!ctx) throw new Error('Custom model is not ready yet.');
+    const response = await generate(ctx, systemRef.current, historyRef.current, text, onToken);
+    historyRef.current = [
+      ...historyRef.current,
+      { role: 'user', content: text },
+      { role: 'assistant', content: response },
+    ];
+  }, []);
 
   const stop = useCallback(() => {
     try {

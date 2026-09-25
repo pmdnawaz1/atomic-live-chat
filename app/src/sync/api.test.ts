@@ -1,8 +1,9 @@
+import { describe, expect, it } from '@jest/globals';
 import { ApiError, apiPull, apiPushThreads } from './api';
 import { ApiKeysForbiddenError } from './payload';
 
 function stubFetch(status: number, body: unknown) {
-  const calls: Array<[string]> = [];
+  const calls: [string][] = [];
   const fn = async (input: string) => {
     calls.push([input]);
     return {

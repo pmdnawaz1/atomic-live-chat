@@ -16,10 +16,7 @@ function Dot({ delay }: { delay: number }) {
     y.value = withDelay(
       delay,
       withRepeat(
-        withSequence(
-          withTiming(-4, { duration: 260 }),
-          withTiming(0, { duration: 260 })
-        ),
+        withSequence(withTiming(-4, { duration: 260 }), withTiming(0, { duration: 260 })),
         -1,
         false
       )

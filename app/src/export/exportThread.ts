@@ -61,7 +61,11 @@ export async function shareThreadFile(
   }
 
   try {
-    const safeName = thread.title.replace(/[^\w\- ]+/g, '').trim().slice(0, 40) || 'chat';
+    const safeName =
+      thread.title
+        .replace(/[^\w\- ]+/g, '')
+        .trim()
+        .slice(0, 40) || 'chat';
     if (format === 'pdf') {
       const Print = tryRequire('expo-print') as {
         printToFileAsync?: (options: { html: string }) => Promise<{ uri: string }>;
@@ -114,7 +118,10 @@ export async function shareMessageFile(node: MessageNode): Promise<void> {
  * Shares arbitrary text as a `.md` file. Returns 'copied' when file sharing
  * is unavailable (content went to the clipboard instead).
  */
-export async function shareTextAsFile(fileName: string, text: string): Promise<'shared' | 'copied'> {
+export async function shareTextAsFile(
+  fileName: string,
+  text: string
+): Promise<'shared' | 'copied'> {
   const FS = tryRequire('expo-file-system/legacy') as {
     cacheDirectory?: string;
     writeAsStringAsync?: (uri: string, content: string) => Promise<void>;
@@ -127,7 +134,11 @@ export async function shareTextAsFile(fileName: string, text: string): Promise<'
     return 'copied';
   }
   try {
-    const safe = fileName.replace(/[^\w\-. ]+/g, '').trim().slice(0, 40) || 'shared';
+    const safe =
+      fileName
+        .replace(/[^\w\-. ]+/g, '')
+        .trim()
+        .slice(0, 40) || 'shared';
     const uri = `${FS.cacheDirectory}${safe}.md`;
     await FS.writeAsStringAsync(uri, text);
     await Sharing.shareAsync(uri);

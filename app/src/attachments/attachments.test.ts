@@ -1,4 +1,5 @@
-import { buildAttachmentBlock, MAX_ATTACHMENT_CHARS } from './index';
+import { describe, expect, it } from '@jest/globals';
+import { buildAttachmentBlock, MAX_ATTACHMENT_CHARS } from './format';
 
 describe('buildAttachmentBlock', () => {
   it('wraps file text in a context block', () => {

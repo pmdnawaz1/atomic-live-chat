@@ -89,6 +89,17 @@ had their versions estimated without a registry check — on a real machine run
 `npx expo install --fix` after install and let CI (`typecheck`, `lint`,
 `jest`) confirm the tree.
 
+## Building APKs
+
+See [docs/ANDROID_BUILD.md](../docs/ANDROID_BUILD.md): toolchain setup under
+`.toolchain/`, `expo prebuild`, then `gradle assembleDebug` /
+`assembleRelease`. Keep the `react-native-executorch` block in
+`package.json` as committed (`backends: [xnnpack]`, `features: [llm]`,
+`libs: [opencv, phonemis]`) — the legacy C++ compiles TTS/vision sources
+unconditionally, so the libs must stay enabled. After `prebuild --clean`,
+re-apply the release `signingConfigs` block in `android/app/build.gradle`
+(generated file, gitignored) per the build doc.
+
 ## Notes
 
 - The DuckDuckGo search provider works by parsing DuckDuckGo's HTML results
@@ -109,7 +120,7 @@ had their versions estimated without a registry check — on a real machine run
   without also checking expo-modules-core's worklets peer range.
 - `package.json` has a `"react-native-executorch": { "backends": ["xnnpack"], "features": ["llm"] }`
   block. Without it, `react-native-executorch`'s postinstall step downloads
-  native binaries for *every* backend (CoreML, MLX, Vulkan) and *every*
+  native binaries for _every_ backend (CoreML, MLX, Vulkan) and _every_
   feature (vision, speech, OCR, etc.) — several hundred MB you don't need
   for a text-chat app. XNNPACK alone covers all three catalog models (LFM2.5,
   Gemma 4 e2b, Phi-4-mini) on both Android and iOS. Widen this list if you

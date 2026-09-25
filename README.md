@@ -18,6 +18,12 @@ for the full architecture and rationale.
 - App: `npm run typecheck`, `npm run lint`, `npm test -- --ci` (see `app/package.json`).
 - Server: `npm run typecheck`, `npm test` (DB-free; route tests use `app.inject`).
 - Both run in CI on push (`.github/workflows/ci.yml`).
-- Real-device checklist (needs iOS/Android runtime): first `expo prebuild` +
-  `run:ios`/`run:android`, edit/regenerate/version-flip, KV-cache calibration,
+- Real-device checklist: edit/regenerate/version-flip, KV-cache calibration,
   background-execution behavior, two-device sync run.
+
+## Android APKs
+
+Debug and release APKs build locally — full instructions (toolchain, signing,
+troubleshooting) are in [docs/ANDROID_BUILD.md](docs/ANDROID_BUILD.md).
+Outputs land in `app/android/app/build/outputs/apk/{debug,release}/`
+(`android/` is generated and gitignored).

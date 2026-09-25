@@ -29,7 +29,10 @@ export default function OnboardingScreen() {
   const setOnboarded = useSettingsStore((s) => s.setOnboarded);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: theme.bg }]}
+      edges={['top', 'bottom']}
+    >
       <Text style={[styles.header, { color: theme.text }]}>Personal Smart AI</Text>
       <Text style={[styles.sub, { color: theme.textMuted }]}>
         A local assistant with a live-web memory.

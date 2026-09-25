@@ -32,9 +32,7 @@ export interface AssistantSessionValue {
   isReady: boolean;
   error: Error | null;
   downloadProgress: number;
-  sendMessage:
-    | ((text: string, onToken: (token: string) => void) => Promise<void>)
-    | undefined;
+  sendMessage: ((text: string, onToken: (token: string) => void) => Promise<void>) | undefined;
   stop: (() => void) | undefined;
   modelLabel: string;
 }
@@ -61,7 +59,13 @@ export function useBuiltinAssistant(
     isReady: session.isReady,
     error: session.error ?? null,
     downloadProgress: session.downloadProgress,
-    sendMessage: session.sendMessage,
+    // The library takes ChatMessageContent (string | media parts) and resolves
+    // a turn result — narrow both sides to this app's plain-text contract.
+    sendMessage: session.sendMessage
+      ? async (text: string, onToken: (token: string) => void) => {
+          await session.sendMessage!(text, onToken);
+        }
+      : undefined,
     stop: session.stop,
     modelLabel: catalogModel.label,
   };

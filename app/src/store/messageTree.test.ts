@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals';
 import { ChatThread, MessageNode } from '../types';
 import {
   deleteBranch,
@@ -120,7 +121,11 @@ describe('makeTitle', () => {
 
 describe('fitPathToBudget', () => {
   const t = threadWith(
-    [node('a', null, 'x'.repeat(100)), node('b', 'a', 'y'.repeat(100)), node('c', 'b', 'z'.repeat(100))],
+    [
+      node('a', null, 'x'.repeat(100)),
+      node('b', 'a', 'y'.repeat(100)),
+      node('c', 'b', 'z'.repeat(100)),
+    ],
     ['a'],
     'c'
   );

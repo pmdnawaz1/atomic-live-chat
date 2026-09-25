@@ -93,9 +93,8 @@ export function deleteBranch(
 
   const rootIds = thread.rootIds.filter((id) => !toRemove.has(id));
 
-  const activeLeafId = thread.activeLeafId && toRemove.has(thread.activeLeafId)
-    ? node.parentId
-    : thread.activeLeafId;
+  const activeLeafId =
+    thread.activeLeafId && toRemove.has(thread.activeLeafId) ? node.parentId : thread.activeLeafId;
 
   return { nodes, rootIds, activeLeafId };
 }

@@ -59,10 +59,7 @@ export default function MessageActionSheet({
               >
                 <Text style={styles.emoji}>{action.emoji}</Text>
                 <Text
-                  style={[
-                    styles.label,
-                    { color: action.destructive ? theme.danger : theme.text },
-                  ]}
+                  style={[styles.label, { color: action.destructive ? theme.danger : theme.text }]}
                 >
                   {action.label}
                 </Text>

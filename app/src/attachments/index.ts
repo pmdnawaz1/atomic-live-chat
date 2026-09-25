@@ -1,8 +1,8 @@
 import { Alert } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
+import { MAX_ATTACHMENT_CHARS, buildAttachmentBlock } from './format';
 
-/** Attachments ride the normal pending-context path, so no model changes. */
-export const MAX_ATTACHMENT_CHARS = 8000;
+export { MAX_ATTACHMENT_CHARS, buildAttachmentBlock };
 
 function tryRequire(id: string): unknown {
   try {
@@ -11,20 +11,6 @@ function tryRequire(id: string): unknown {
   } catch {
     return null;
   }
-}
-
-/** Pure: formats picked text as a context block, truncating oversized files. */
-export function buildAttachmentBlock(
-  name: string,
-  text: string
-): { label: string; block: string } {
-  const trimmed = text.trim();
-  const truncated = trimmed.length > MAX_ATTACHMENT_CHARS;
-  const body = truncated ? `${trimmed.slice(0, MAX_ATTACHMENT_CHARS)}\n…[truncated]` : trimmed;
-  return {
-    label: name,
-    block: `Attached file for context — ${name}:\n${body}`,
-  };
 }
 
 /**
@@ -46,13 +32,12 @@ export async function pickTextAttachment(): Promise<{ label: string; block: stri
   }
   const picked = res as {
     canceled?: boolean;
-    assets?: Array<{ uri?: unknown; name?: unknown; mimeType?: unknown; size?: unknown }>;
+    assets?: { uri?: unknown; name?: unknown; mimeType?: unknown; size?: unknown }[];
   };
   if (!picked || picked.canceled || !picked.assets?.length) return null;
   const asset = picked.assets[0]!;
   const uri = typeof asset.uri === 'string' ? asset.uri : '';
-  const name =
-    typeof asset.name === 'string' && asset.name ? asset.name : 'attached file';
+  const name = typeof asset.name === 'string' && asset.name ? asset.name : 'attached file';
   const size = typeof asset.size === 'number' ? asset.size : 0;
   if (!uri) {
     Alert.alert('Could not read that file', 'The picker returned no usable file URI.');

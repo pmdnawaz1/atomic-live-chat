@@ -39,7 +39,10 @@ export default function CanvasSheet({
 
   return (
     <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top', 'bottom']}>
+      <SafeAreaView
+        style={[styles.container, { backgroundColor: theme.bg }]}
+        edges={['top', 'bottom']}
+      >
         <View style={styles.header}>
           <Pressable
             onPress={onClose}

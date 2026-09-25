@@ -15,7 +15,7 @@ import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import MessageBubble from './MessageBubble';
 import TypingIndicator from './TypingIndicator';
 import PromptInputBar from './PromptInputBar';
@@ -33,10 +33,7 @@ import { useMemoryStore } from '../store/memoryStore';
 import { getPath, getSiblingIds, resolveDeepestLeaf, deleteBranch } from '../store/messageTree';
 import { PERSONAS, expandSlashCommand } from '../personas';
 import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
-import {
-  buildGroundingContext,
-  needsLiveGrounding,
-} from '../search/grounding';
+import { buildGroundingContext, needsLiveGrounding } from '../search/grounding';
 import { SEARCH_PROVIDERS } from '../search';
 import { fetchPageText } from '../search/readability';
 import { shareMessageFile } from '../export/exportThread';
@@ -71,7 +68,6 @@ export default function AssistantSession({
   personaId,
   modelId,
   session,
-  seed,
   autoSend,
   targetNodeId,
   prefillInput,
@@ -129,7 +125,7 @@ export default function AssistantSession({
   const [searching, setSearching] = useState(false);
   const [canvas, setCanvas] = useState<{ title: string; text: string } | null>(null);
   const [showJump, setShowJump] = useState(false);
-  const listRef = useRef<FlashList<MessageNode>>(null);
+  const listRef = useRef<FlashListRef<MessageNode>>(null);
   const autoSentRef = useRef(false);
   const [fetchCaps, setFetchCaps] = useState<{
     canPause: boolean;
@@ -346,7 +342,11 @@ export default function AssistantSession({
           await streamInto(promptText, targetNodeId);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
-          updateMessageContent(threadId, targetNodeId, `Something went wrong: ${(e as Error).message}`);
+          updateMessageContent(
+            threadId,
+            targetNodeId,
+            `Something went wrong: ${(e as Error).message}`
+          );
         } finally {
           setSending(false);
           setWaitingForFirstToken(false);
@@ -532,7 +532,12 @@ export default function AssistantSession({
     if (node.role === 'user') {
       actions.push(
         { key: 'edit', label: 'Edit & resend', emoji: '✏️', onPress: () => handleEdit(node) },
-        { key: 'search', label: 'Search the web', emoji: '🔍', onPress: () => void handleSearchWeb(node) }
+        {
+          key: 'search',
+          label: 'Search the web',
+          emoji: '🔍',
+          onPress: () => void handleSearchWeb(node),
+        }
       );
     }
     if (node.role === 'assistant') {
@@ -575,7 +580,9 @@ export default function AssistantSession({
           {fetchCaps.canPause && !fetchPaused && (
             <Pressable
               style={styles.fetchButton}
-              onPress={() => void runFetchOp('Pause download', pauseModelFetch, () => setFetchPaused(true))}
+              onPress={() =>
+                void runFetchOp('Pause download', pauseModelFetch, () => setFetchPaused(true))
+              }
               accessibilityRole="button"
               accessibilityLabel="Pause model download"
             >
@@ -585,7 +592,9 @@ export default function AssistantSession({
           {fetchCaps.canResume && fetchPaused && (
             <Pressable
               style={styles.fetchButton}
-              onPress={() => void runFetchOp('Resume download', resumeModelFetch, () => setFetchPaused(false))}
+              onPress={() =>
+                void runFetchOp('Resume download', resumeModelFetch, () => setFetchPaused(false))
+              }
               accessibilityRole="button"
               accessibilityLabel="Resume model download"
             >
@@ -620,7 +629,6 @@ export default function AssistantSession({
             ref={listRef}
             data={path}
             keyExtractor={(m) => m.id}
-            estimatedItemSize={160}
             renderItem={({ item }) => {
               const siblings = getSiblingIds(thread, item.id);
               return (
@@ -648,7 +656,10 @@ export default function AssistantSession({
           />
           {showJump && !waitingForFirstToken && (
             <Pressable
-              style={[styles.jumpButton, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}
+              style={[
+                styles.jumpButton,
+                { backgroundColor: theme.bgElevated, borderColor: theme.border },
+              ]}
               onPress={scrollToEnd}
               accessibilityRole="button"
               accessibilityLabel="Jump to latest message"

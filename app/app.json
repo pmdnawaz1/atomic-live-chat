@@ -29,7 +29,8 @@
         {
           "faceIDPermission": false
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

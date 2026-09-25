@@ -16,8 +16,8 @@ import { useOffline } from '../network/useOffline';
 import { exportThread } from '../export/exportThread';
 import { useTheme } from '../theme';
 import { useSessionStore } from '../sync/sessionStore';
-import { useSyncStore } from '../sync/syncEngine';
 import {
+  useSyncStore,
   importFromLink,
   revokeShareLink,
   shareThreadLink,
@@ -163,7 +163,7 @@ export default function ChatScreen() {
       {offline && (
         <View style={[styles.offlineBanner, { backgroundColor: theme.accentMuted }]}>
           <Text style={[styles.offlineText, { color: theme.textMuted }]}>
-            You're offline — web search and grounding are paused. Chat still works.
+            You&apos;re offline — web search and grounding are paused. Chat still works.
             {isSignedIn ? ' Sync edits will upload when you reconnect.' : ''}
           </Text>
         </View>

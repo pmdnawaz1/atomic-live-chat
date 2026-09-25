@@ -16,7 +16,8 @@ import { useTheme } from '../theme';
 export default function ContextMeter({ threadId }: { threadId: string }) {
   const theme = useTheme();
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
-  const model = (thread ? getModelById(thread.modelId) : undefined) ?? getModelById(DEFAULT_MODEL_ID)!;
+  const model =
+    (thread ? getModelById(thread.modelId) : undefined) ?? getModelById(DEFAULT_MODEL_ID)!;
   const { encode, isReady } = useTokenizer(model.config.tokenizerPath);
   const [tokenCount, setTokenCount] = useState<number | null>(null);
 

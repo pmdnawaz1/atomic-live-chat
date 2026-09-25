@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals';
 import { needsLiveGrounding } from './grounding';
 
 describe('needsLiveGrounding', () => {
