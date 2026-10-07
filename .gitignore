@@ -1,0 +1,25 @@
+# local toolchains & caches (machine-specific, regenerable)
+.toolchain/
+gradle-home/
+npm-cache/
+.metro-tmp/
+.android/
+.gradle/
+
+# dependencies (all packages)
+node_modules/
+
+# build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# secrets & local env (examples stay tracked)
+.env
+!.env.example
+
+# agent-local settings
+.claude/
+
+# OS noise
+.DS_Store

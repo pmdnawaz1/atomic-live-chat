@@ -1,0 +1,606 @@
+import { useEffect } from 'react';
+import { AppState } from 'react-native';
+import { create } from 'zustand';
+import { useChatStore } from '../store/chatStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { useMemoryStore } from '../store/memoryStore';
+import { storage } from '../store/storage';
+import type { ChatThread, PersonaId, SearchProviderId } from '../types';
+import {
+  apiCreateShare,
+  apiChangePassword,
+  apiDeleteAccount,
+  apiLogin,
+  apiLogout,
+  apiPull,
+  apiPushMemory,
+  apiPushSettings,
+  apiPushThreads,
+  apiRefresh,
+  apiRegister,
+  apiResolveShare,
+  apiRevokeShare,
+  ApiError,
+  type PullResult,
+} from './api';
+import {
+  clearTokens,
+  loadTokens,
+  saveAccessToken,
+  saveRefreshToken,
+  saveTokens,
+} from './tokenStore';
+import { useSessionStore } from './sessionStore';
+import {
+  buildMemoryRows,
+  buildSettingsPayload,
+  buildThreadRow,
+  buildThreadTombstone,
+  extractShareToken,
+  mergeMemory,
+  mergeSettings,
+  mergeThreads,
+  noteIdFor,
+  parseThreadPayload,
+  pruneTombstones,
+  toISO,
+  toMs,
+  type SyncableSettings,
+  type Tombstones,
+} from './payload';
+
+/**
+ * Offline-first sync engine (unit 4, app side).
+ *
+ * - Tracks dirty rows locally and pushes them when online; queues while
+ *   offline and flushes on reconnect / app foreground / store change.
+ * - Pulls by `since` cursor and applies last-write-wins merges.
+ * - Signed out → the engine idles and the app behaves exactly as today.
+ * - Never sends apiKeys: all payloads go through `sync/payload.ts` builders.
+ */
+
+// ---------------------------------------------------------------------------
+// Sync metadata (additive MMKV key; never touches existing persisted shapes)
+// ---------------------------------------------------------------------------
+
+const META_KEY = 'sync.meta.v1';
+
+interface SyncMeta {
+  lastPulledAt: string | null;
+  settingsUpdatedAtMs: number;
+  dirtySettings: boolean;
+  dirtyThreadIds: string[];
+  threadTombstones: Tombstones;
+  memoryTombstones: Tombstones;
+  memoryBaselineIds: string[];
+  dirtyMemory: boolean;
+}
+
+function defaultMeta(): SyncMeta {
+  return {
+    lastPulledAt: null,
+    settingsUpdatedAtMs: 0,
+    dirtySettings: false,
+    dirtyThreadIds: [],
+    threadTombstones: {},
+    memoryTombstones: {},
+    memoryBaselineIds: [],
+    dirtyMemory: false,
+  };
+}
+
+function loadMeta(): SyncMeta {
+  try {
+    const raw = storage.getString(META_KEY);
+    if (!raw) return defaultMeta();
+    return { ...defaultMeta(), ...JSON.parse(raw) };
+  } catch {
+    return defaultMeta();
+  }
+}
+
+function saveMeta(meta: SyncMeta): void {
+  try {
+    storage.set(META_KEY, JSON.stringify(meta));
+  } catch {
+    // Metadata loss only causes extra (idempotent) sync work, never data loss.
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Sync status (in-memory; drives offline/error UI)
+// ---------------------------------------------------------------------------
+
+export type SyncStatus = 'idle' | 'syncing' | 'ok' | 'offline' | 'error' | 'signed-out';
+
+interface SyncStatusState {
+  status: SyncStatus;
+  lastSyncedAtMs: number | null;
+  lastError: string | null;
+}
+
+export const useSyncStore = create<SyncStatusState>(() => ({
+  status: 'idle',
+  lastSyncedAtMs: null,
+  lastError: null,
+}));
+
+function setStatus(partial: Partial<SyncStatusState>): void {
+  useSyncStore.setState(partial);
+}
+
+// ---------------------------------------------------------------------------
+// Engine internals
+// ---------------------------------------------------------------------------
+
+let started = false;
+let inFlight: Promise<string> | null = null;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+/** True while pull results are being written to local stores (not user edits). */
+let applyingRemote = false;
+let unsubscribers: (() => void)[] = [];
+let appStateSubscription: { remove(): void } | null = null;
+
+function settingsTriple(s: {
+  activePersonaId: string;
+  activeModelId: string;
+  searchProviderId: string;
+}): SyncableSettings {
+  return { persona: s.activePersonaId, model: s.activeModelId, provider: s.searchProviderId };
+}
+
+function triplesEqual(a: SyncableSettings, b: SyncableSettings): boolean {
+  return a.persona === b.persona && a.model === b.model && a.provider === b.provider;
+}
+
+function scheduleSync(delayMs = 2000): void {
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    void syncNow();
+  }, delayMs);
+}
+
+function subscribeToStores(): void {
+  let prevThreads = new Map(useChatStore.getState().threads.map((t) => [t.id, t.updatedAt]));
+  let prevSettings = settingsTriple(useSettingsStore.getState());
+  let prevMemoryIds = new Set(useMemoryStore.getState().pinnedNotes.map(noteIdFor));
+
+  unsubscribers = [
+    useChatStore.subscribe((state) => {
+      if (applyingRemote) return;
+      const meta = loadMeta();
+      let changed = false;
+      const next = new Map<string, number>();
+      for (const t of state.threads) {
+        next.set(t.id, t.updatedAt);
+        if (prevThreads.get(t.id) !== t.updatedAt && !meta.dirtyThreadIds.includes(t.id)) {
+          meta.dirtyThreadIds.push(t.id);
+          changed = true;
+        }
+      }
+      for (const id of prevThreads.keys()) {
+        if (!next.has(id) && !(id in meta.threadTombstones)) {
+          meta.threadTombstones[id] = toISO(Date.now());
+          meta.dirtyThreadIds = meta.dirtyThreadIds.filter((d) => d !== id);
+          changed = true;
+        }
+      }
+      prevThreads = next;
+      meta.threadTombstones = pruneTombstones(meta.threadTombstones, Date.now());
+      if (changed) {
+        saveMeta(meta);
+        scheduleSync();
+      }
+    }),
+    useSettingsStore.subscribe((state) => {
+      if (applyingRemote) return;
+      const triple = settingsTriple(state);
+      if (triplesEqual(triple, prevSettings)) return;
+      prevSettings = triple;
+      const meta = loadMeta();
+      meta.settingsUpdatedAtMs = Date.now();
+      meta.dirtySettings = true;
+      saveMeta(meta);
+      scheduleSync();
+    }),
+    useMemoryStore.subscribe((state) => {
+      if (applyingRemote) return;
+      const ids = new Set(state.pinnedNotes.map(noteIdFor));
+      const meta = loadMeta();
+      let changed = false;
+      for (const id of prevMemoryIds) {
+        if (!ids.has(id) && !(id in meta.memoryTombstones)) {
+          meta.memoryTombstones[id] = toISO(Date.now());
+          changed = true;
+        }
+      }
+      // Restored notes clear their tombstone (newer local write wins).
+      for (const id of ids) {
+        if (id in meta.memoryTombstones) delete meta.memoryTombstones[id];
+      }
+      if (!setsEqual(ids, prevMemoryIds)) {
+        meta.dirtyMemory = true;
+        changed = true;
+      }
+      prevMemoryIds = ids;
+      meta.memoryTombstones = pruneTombstones(meta.memoryTombstones, Date.now());
+      if (changed) {
+        saveMeta(meta);
+        scheduleSync();
+      }
+    }),
+  ];
+}
+
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const v of a) if (!b.has(v)) return false;
+  return true;
+}
+
+/**
+ * One refresh at a time. Refresh tokens rotate and the server treats a second
+ * use of the same token as theft (REFRESH_REUSED → whole token family
+ * revoked), so two requests that both hit a 401 — a background sync and a
+ * share, say — must share a single refresh instead of each spending the token.
+ */
+let refreshInFlight: Promise<string> | null = null;
+
+function refreshAccessToken(baseUrl: string, refreshToken: string): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      try {
+        const refreshed = await apiRefresh(baseUrl, refreshToken);
+        await saveAccessToken(refreshed.accessToken);
+        await saveRefreshToken(refreshed.refreshToken);
+        return refreshed.accessToken;
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          (err.code === 'INVALID_REFRESH' || err.code === 'REFRESH_REUSED')
+        ) {
+          await signOutLocally('Your session expired. Sign in again to keep syncing.');
+        }
+        throw err;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+/** Run `fn` with a valid access token, refreshing once on 401. */
+async function withAuth<T>(fn: (accessToken: string) => Promise<T>): Promise<T> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const tokens = await loadTokens();
+  if (!tokens) throw new ApiError(401, 'UNAUTHORIZED', 'Not signed in');
+  try {
+    return await fn(tokens.accessToken);
+  } catch (err) {
+    if (!(err instanceof ApiError) || err.status !== 401) throw err;
+    // Another caller may have refreshed while this request was in flight.
+    const latest = await loadTokens();
+    if (latest && latest.accessToken !== tokens.accessToken && !refreshInFlight) {
+      return fn(latest.accessToken);
+    }
+    const accessToken = await refreshAccessToken(baseUrl, (latest ?? tokens).refreshToken);
+    return fn(accessToken);
+  }
+}
+
+async function signOutLocally(reason: string | null = null): Promise<void> {
+  await clearTokens();
+  useSessionStore.getState().signOut();
+  setStatus({ status: 'signed-out', lastError: reason });
+}
+
+async function flush(): Promise<string> {
+  const session = useSessionStore.getState();
+  if (!session.userId) {
+    setStatus({ status: 'signed-out' });
+    return 'signed-out';
+  }
+  const baseUrl = session.baseUrl;
+  const meta = loadMeta();
+  const now = Date.now();
+
+  try {
+    await withAuth(async (accessToken) => {
+      // 1. Push dirty settings.
+      if (meta.dirtySettings) {
+        const s = useSettingsStore.getState();
+        const payload = buildSettingsPayload({
+          activePersonaId: s.activePersonaId,
+          activeModelId: s.activeModelId,
+          searchProviderId: s.searchProviderId,
+        });
+        const res = await apiPushSettings(baseUrl, accessToken, payload, toISO(now));
+        meta.settingsUpdatedAtMs = Math.max(meta.settingsUpdatedAtMs, toMs(res.updatedAt));
+        meta.dirtySettings = false;
+      }
+
+      // 2. Push dirty threads + tombstones (full-state push of dirty rows).
+      const threads = useChatStore.getState().threads;
+      const byId = new Map(threads.map((t) => [t.id, t]));
+      const dirtyRows = meta.dirtyThreadIds
+        .filter((id) => byId.has(id))
+        .map((id) => buildThreadRow(byId.get(id) as ChatThread));
+      const tombstoneRows = Object.entries(meta.threadTombstones).map(([id, deletedAt]) =>
+        buildThreadTombstone(id, toMs(deletedAt))
+      );
+      if (dirtyRows.length > 0 || tombstoneRows.length > 0) {
+        await apiPushThreads(baseUrl, accessToken, [...dirtyRows, ...tombstoneRows]);
+        meta.dirtyThreadIds = [];
+      }
+
+      // 3. Push memory (current rows + tombstone rows).
+      if (meta.dirtyMemory) {
+        const notes = useMemoryStore.getState().pinnedNotes;
+        const { rows, tombstoneRows } = buildMemoryRows(notes, now, meta.memoryBaselineIds);
+        const extraTombstones = Object.keys(meta.memoryTombstones)
+          .filter((id) => !tombstoneRows.some((r) => r.id === id))
+          .map((id) => ({
+            id,
+            content: '',
+            pinned: false,
+            updatedAt: meta.memoryTombstones[id] as string,
+            deletedAt: meta.memoryTombstones[id] as string,
+          }));
+        await apiPushMemory(baseUrl, accessToken, [...rows, ...tombstoneRows, ...extraTombstones]);
+        meta.memoryBaselineIds = rows.map((r) => r.id);
+        meta.dirtyMemory = false;
+      }
+
+      // 4. Pull and apply (LWW everywhere, tombstones win ties).
+      const pull: PullResult = await apiPull(baseUrl, accessToken, meta.lastPulledAt);
+      applyPull(pull, meta);
+      if (pull.settings) {
+        meta.settingsUpdatedAtMs = Math.max(
+          meta.settingsUpdatedAtMs,
+          toMs(pull.settings.updatedAt)
+        );
+      }
+      meta.lastPulledAt = pull.serverTime;
+      saveMeta(meta);
+    });
+
+    saveMeta(meta);
+    setStatus({ status: 'ok', lastSyncedAtMs: Date.now(), lastError: null });
+    return 'ok';
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      (err.code === 'INVALID_REFRESH' || err.code === 'REFRESH_REUSED')
+    ) {
+      await signOutLocally('Your session expired. Sign in again to keep syncing.');
+      return 'signed-out';
+    }
+    if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) {
+      setStatus({ status: 'error', lastError: err.message });
+      return 'error';
+    }
+    // Network failure or 5xx/429: stay queued, retry later.
+    setStatus({ status: 'offline', lastError: err instanceof Error ? err.message : 'Sync failed' });
+    return 'offline';
+  }
+}
+
+const KNOWN_PERSONAS: PersonaId[] = ['general', 'health', 'psychological', 'philosophy', 'grammar'];
+const KNOWN_PROVIDERS: SearchProviderId[] = ['duckduckgo', 'brave', 'tavily'];
+
+function applyPull(pull: PullResult, meta: SyncMeta): void {
+  applyingRemote = true;
+  try {
+    // Threads.
+    const local = useChatStore.getState().threads;
+    const merged = mergeThreads(local, pull.threads, meta.threadTombstones);
+    for (const id of merged.resurrected) delete meta.threadTombstones[id];
+    if (merged.deleteIds.length > 0 || merged.upsert.length > 0) {
+      const doomed = new Set(merged.deleteIds);
+      const replacements = new Map(merged.upsert.map((t) => [t.id, t]));
+      const next = local
+        .filter((t) => !doomed.has(t.id) && !replacements.has(t.id))
+        .concat(merged.upsert);
+      const activeId = useChatStore.getState().activeThreadId;
+      useChatStore.setState({
+        threads: next,
+        activeThreadId: activeId && doomed.has(activeId) ? null : activeId,
+      });
+    }
+
+    // Settings (remote strictly newer wins).
+    if (pull.settings && typeof pull.settings.updatedAt === 'string') {
+      const s = useSettingsStore.getState();
+      const localPayload = buildSettingsPayload({
+        activePersonaId: s.activePersonaId,
+        activeModelId: s.activeModelId,
+        searchProviderId: s.searchProviderId,
+      });
+      const payload = pull.settings.payload;
+      const remotePayload: SyncableSettings = {
+        persona: typeof payload['persona'] === 'string' ? (payload['persona'] as string) : '',
+        model: typeof payload['model'] === 'string' ? (payload['model'] as string) : '',
+        provider: typeof payload['provider'] === 'string' ? (payload['provider'] as string) : '',
+      };
+      if (
+        mergeSettings(meta.settingsUpdatedAtMs, localPayload, {
+          payload: remotePayload,
+          updatedAt: pull.settings.updatedAt,
+        }) === 'remote'
+      ) {
+        if (KNOWN_PERSONAS.includes(remotePayload.persona as PersonaId)) {
+          s.setActivePersona(remotePayload.persona as PersonaId);
+        }
+        if (remotePayload.model) s.setActiveModel(remotePayload.model);
+        if (KNOWN_PROVIDERS.includes(remotePayload.provider as SearchProviderId)) {
+          s.setSearchProvider(remotePayload.provider as SearchProviderId);
+        }
+        meta.settingsUpdatedAtMs = toMs(pull.settings.updatedAt);
+        meta.dirtySettings = false;
+      }
+    }
+
+    // Memory.
+    const notes = useMemoryStore.getState().pinnedNotes;
+    const memMerged = mergeMemory(notes, pull.memoryNotes, meta.memoryTombstones);
+    for (const id of memMerged.resurrected) delete meta.memoryTombstones[id];
+    if (memMerged.notes.length !== notes.length || memMerged.notes.some((n, i) => n !== notes[i])) {
+      useMemoryStore.setState({ pinnedNotes: memMerged.notes });
+    }
+  } finally {
+    applyingRemote = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Public surface
+// ---------------------------------------------------------------------------
+
+export function startSyncEngine(): void {
+  if (started) return;
+  started = true;
+  subscribeToStores();
+  // Seed the memory baseline on first run so pre-existing notes are pushed
+  // as new rows (not diffed as already-synced).
+  const meta = loadMeta();
+  if (meta.memoryBaselineIds.length === 0) {
+    const notes = useMemoryStore.getState().pinnedNotes;
+    if (notes.length > 0) {
+      meta.dirtyMemory = true;
+      saveMeta(meta);
+    }
+  }
+  try {
+    appStateSubscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncNow();
+    });
+  } catch {
+    appStateSubscription = null;
+  }
+  void syncNow();
+}
+
+export function stopSyncEngine(): void {
+  for (const unsub of unsubscribers) unsub();
+  unsubscribers = [];
+  appStateSubscription?.remove();
+  appStateSubscription = null;
+  if (debounceTimer) clearTimeout(debounceTimer);
+  debounceTimer = null;
+  started = false;
+}
+
+/** Push dirty rows and pull remote state. Safe to call anytime; no-op when signed out. */
+export function syncNow(): Promise<string> {
+  if (inFlight) return inFlight;
+  setStatus({ status: 'syncing' });
+  inFlight = flush().finally(() => {
+    inFlight = null;
+  });
+  return inFlight;
+}
+
+export function useSyncEngine(): void {
+  useEffect(() => {
+    startSyncEngine();
+  }, []);
+}
+
+// ---------------------------------------------------------------------------
+// Auth + account (used by AuthScreen / Settings)
+// ---------------------------------------------------------------------------
+
+export async function registerWithPassword(email: string, password: string): Promise<void> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const res = await apiRegister(baseUrl, email.trim().toLowerCase(), password);
+  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+  useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
+  // Everything local is newer-or-equal: mark for push so the second device
+  // receives the full state on its first pull.
+  const meta = loadMeta();
+  meta.dirtySettings = true;
+  meta.settingsUpdatedAtMs = Date.now();
+  meta.dirtyThreadIds = useChatStore.getState().threads.map((t) => t.id);
+  meta.dirtyMemory = true;
+  saveMeta(meta);
+  setStatus({ status: 'idle', lastError: null });
+  void syncNow();
+}
+
+export async function loginWithPassword(email: string, password: string): Promise<void> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const res = await apiLogin(baseUrl, email.trim().toLowerCase(), password);
+  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+  useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
+  setStatus({ status: 'idle', lastError: null });
+  // Pull first so LWW can reconcile before our dirty flags push.
+  await syncNow();
+}
+
+export async function logoutEverywhere(): Promise<void> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const tokens = await loadTokens();
+  if (tokens) {
+    try {
+      await apiLogout(baseUrl, tokens.refreshToken);
+    } catch {
+      // Best effort: local sign-out still proceeds so a dead server
+      // cannot trap the user in a signed-in state.
+    }
+  }
+  await signOutLocally();
+}
+
+/**
+ * Delete the server account (purges all server rows) and sign out locally.
+ * Local on-device data stays exactly as it is.
+ */
+export async function deleteAccountEverywhere(): Promise<string> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const purgedAt = await withAuth((accessToken) => apiDeleteAccount(baseUrl, accessToken));
+  await signOutLocally();
+  return purgedAt;
+}
+
+// ---------------------------------------------------------------------------
+// Share + import-from-link (used by chat history UI)
+// ---------------------------------------------------------------------------
+
+export async function shareThreadLink(threadId: string): Promise<{ token: string; url: string }> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  return withAuth((accessToken) => apiCreateShare(baseUrl, accessToken, threadId));
+}
+
+export async function revokeShareLink(token: string): Promise<void> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  await withAuth((accessToken) => apiRevokeShare(baseUrl, accessToken, token));
+}
+
+/**
+ * Import a shared thread as a brand-new local thread. The imported copy gets
+ * a fresh local id so it syncs as its own row on this account.
+ */
+export async function importFromLink(input: string): Promise<string> {
+  const token = extractShareToken(input);
+  if (!token)
+    throw new Error('That does not look like a share link. Paste the full link or token.');
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const resolved = await apiResolveShare(baseUrl, token);
+  const parsed = parseThreadPayload(resolved.thread);
+  if (!parsed) throw new Error('This share link has no readable chat content.');
+  return useChatStore.getState().importThread(parsed);
+}
+
+/**
+ * Changes the account password. The server signs out every other device and
+ * hands this one a fresh token pair, which replaces the stored tokens.
+ */
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  const res = await withAuth((accessToken) =>
+    apiChangePassword(baseUrl, accessToken, currentPassword, newPassword)
+  );
+  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+}

@@ -1,0 +1,102 @@
+[
+  {
+    "id": "movies-2026-typo",
+    "question": "whats fabous movue 2026 check web",
+    "web": true,
+    "expect": {
+      "list": true
+    }
+  },
+  {
+    "id": "gold-price",
+    "question": "what is the price of gold today",
+    "web": true,
+    "expect": {
+      "number": true
+    }
+  },
+  {
+    "id": "f1-latest",
+    "question": "who won the latest formula 1 race",
+    "web": true,
+    "expect": {
+      "short": true,
+      "mentions": [
+        "Verstappen"
+      ]
+    }
+  },
+  {
+    "id": "iphone-india",
+    "question": "iphone 17 price in india",
+    "web": true,
+    "expect": {
+      "number": true
+    }
+  },
+  {
+    "id": "news-today",
+    "question": "what's the latest tech news today",
+    "web": true,
+    "expect": {
+      "list": true
+    }
+  },
+  {
+    "id": "weather-hyd",
+    "question": "weather in hyderabad today",
+    "web": true,
+    "expect": {
+      "number": true,
+      "short": true
+    }
+  },
+  {
+    "id": "best-laptops",
+    "question": "best laptops for students in 2026",
+    "web": true,
+    "expect": {
+      "list": true
+    }
+  },
+  {
+    "id": "explain-vaccines",
+    "question": "how do vaccines work?",
+    "web": false,
+    "expect": {
+      "rich": true
+    }
+  },
+  {
+    "id": "compare-phones",
+    "question": "compare iphone vs android for a first-time smartphone user",
+    "web": false,
+    "expect": {
+      "rich": true
+    }
+  },
+  {
+    "id": "hi",
+    "question": "hi",
+    "web": false,
+    "expect": {
+      "maxChars": 250
+    }
+  },
+  {
+    "id": "plan-day",
+    "question": "help me plan a productive day, I wake up at 7 and have a gym session and 3 hours of study",
+    "web": false,
+    "expect": {
+      "list": true
+    }
+  },
+  {
+    "id": "dinner",
+    "question": "give me 3 quick dinner ideas",
+    "web": false,
+    "expect": {
+      "list": true
+    }
+  }
+]
