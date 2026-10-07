@@ -111,7 +111,7 @@ function saveMeta(meta: SyncMeta): void {
 // Sync status (in-memory; drives offline/error UI)
 // ---------------------------------------------------------------------------
 
-export type SyncStatus = 'idle' | 'syncing' | 'ok' | 'offline' | 'error' | 'signed-out';
+type SyncStatus = 'idle' | 'syncing' | 'ok' | 'offline' | 'error' | 'signed-out';
 
 interface SyncStatusState {
   status: SyncStatus;
@@ -291,6 +291,7 @@ async function withAuth<T>(fn: (accessToken: string) => Promise<T>): Promise<T> 
 }
 
 async function signOutLocally(reason: string | null = null): Promise<void> {
+  stopSyncEngine(); // Restarted on next sign-in (login/register call startSyncEngine).
   await clearTokens();
   useSessionStore.getState().signOut();
   setStatus({ status: 'signed-out', lastError: reason });
@@ -458,7 +459,7 @@ function applyPull(pull: PullResult, meta: SyncMeta): void {
 // Public surface
 // ---------------------------------------------------------------------------
 
-export function startSyncEngine(): void {
+function startSyncEngine(): void {
   if (started) return;
   started = true;
   subscribeToStores();
@@ -482,7 +483,7 @@ export function startSyncEngine(): void {
   void syncNow();
 }
 
-export function stopSyncEngine(): void {
+function stopSyncEngine(): void {
   for (const unsub of unsubscribers) unsub();
   unsubscribers = [];
   appStateSubscription?.remove();
@@ -526,6 +527,7 @@ export async function registerWithPassword(email: string, password: string): Pro
   meta.dirtyMemory = true;
   saveMeta(meta);
   setStatus({ status: 'idle', lastError: null });
+  startSyncEngine();
   void syncNow();
 }
 
@@ -535,6 +537,7 @@ export async function loginWithPassword(email: string, password: string): Promis
   await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
   useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
   setStatus({ status: 'idle', lastError: null });
+  startSyncEngine();
   // Pull first so LWW can reconcile before our dirty flags push.
   await syncNow();
 }

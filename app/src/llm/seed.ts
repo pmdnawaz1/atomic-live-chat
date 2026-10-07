@@ -7,7 +7,7 @@ import { fitPathToBudget, getPath } from '../store/messageTree';
 const SEED_RESERVE_CHARS = 1536;
 
 /** Max seed chars for a thread's model (~4 chars/token, minus reserve). */
-export function seedBudgetChars(thread: ChatThread): number {
+function seedBudgetChars(thread: ChatThread): number {
   const model = getModelById(thread.modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
   return Math.max(1024, model.practicalContextTokens * 4 - SEED_RESERVE_CHARS);
 }
@@ -22,7 +22,7 @@ export function buildSeed(thread: ChatThread, tipId: string | null): SeedMessage
   return seedFromNodes(fitPathToBudget(path, seedBudgetChars(thread)));
 }
 
-export function seedFromNodes(path: MessageNode[]): SeedMessage[] {
+function seedFromNodes(path: MessageNode[]): SeedMessage[] {
   return path.map((n) => ({ role: n.role, content: n.content }));
 }
 

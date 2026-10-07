@@ -11,8 +11,8 @@
 import { parseThreadPayload } from '../sync/payload';
 import type { ChatThread, PersonaId, SearchProviderId } from '../types';
 
-export const BACKUP_FORMAT = 'personal-smart-ai-backup';
-export const BACKUP_VERSION = 1;
+const BACKUP_FORMAT = 'personal-smart-ai-backup';
+const BACKUP_VERSION = 1;
 
 export interface BackupSettings {
   activePersonaId?: PersonaId;

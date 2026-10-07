@@ -50,7 +50,7 @@ function escapeHtml(s: string): string {
  * Returns 'shared', 'copied' (file APIs missing — content went to clipboard
  * instead), or 'unavailable'.
  */
-export async function shareThreadFile(
+async function shareThreadFile(
   thread: ChatThread,
   format: 'md' | 'pdf'
 ): Promise<'shared' | 'copied' | 'unavailable'> {

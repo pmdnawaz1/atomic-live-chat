@@ -47,7 +47,7 @@ export function toMs(iso: string): number {
 /** Tombstone map: row id -> ISO deletedAt. Retained client-side for 30 days. */
 export type Tombstones = Record<string, string>;
 
-export const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const TOMBSTONE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function pruneTombstones(tombstones: Tombstones, nowMs: number): Tombstones {
   const next: Tombstones = {};

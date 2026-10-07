@@ -3,8 +3,6 @@ import * as DocumentPicker from 'expo-document-picker';
 import { MAX_ATTACHMENT_CHARS, buildAttachmentBlock } from './format';
 import * as FileSystemLegacy from 'expo-file-system/legacy';
 
-export { MAX_ATTACHMENT_CHARS, buildAttachmentBlock };
-
 // Metro never defines a global `require` (only `__r`, keyed by numeric
 // module id), so the old `globalThis.require(name)` lookup always returned
 // null and every caller fell back to "unavailable". Import statically instead;

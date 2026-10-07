@@ -13,4 +13,3 @@ export const SEARCH_PROVIDERS: Record<SearchProviderId, SearchProvider> = {
 export const DEFAULT_SEARCH_PROVIDER: SearchProviderId = 'duckduckgo';
 
 export * from './types';
-export { extractReadableText } from './readability';

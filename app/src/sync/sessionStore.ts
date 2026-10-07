@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandMmkvStorage } from '../store/storage';
 
-export const DEFAULT_BASE_URL = 'http://localhost:3000';
+const DEFAULT_BASE_URL = 'http://localhost:3000';
 
 /**
  * Non-sensitive account/session state. Tokens live in SecureStore

@@ -11,8 +11,6 @@ import RNBlobUtil from 'react-native-blob-util';
 import * as FileSystem from 'expo-file-system/legacy';
 import { cachePrefixFor, collectRemoteUrls } from './cachePaths';
 
-export { collectModelFileUrls, collectRemoteUrls } from './cachePaths';
-
 /** Mirrors react-native-executorch's RNE_DIRECTORY (see cachePaths.ts). */
 function executorchCacheDir(): string {
   const dirs = RNBlobUtil.fs.dirs as { SDCardDir?: string; DocumentDir: string };

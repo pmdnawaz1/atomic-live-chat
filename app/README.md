@@ -78,6 +78,43 @@ npx expo run:ios
 npx expo run:android
 ```
 
+### Run on a connected Android device (Metro)
+
+For day-to-day development you don't need to rebuild the native app every
+time — start Metro and (re)launch the already-installed dev client against it.
+`adb` ships with the Android SDK; on Windows it's usually at
+`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
+
+```sh
+# 1. Confirm the device is visible (accept the USB-debugging prompt on it)
+adb devices
+
+# 2. Start the Metro bundler (leave it running) — serves http://localhost:8081
+cd app
+npx expo start
+
+# 3. In another terminal, let the device reach Metro over USB
+adb -s <serial> reverse tcp:8081 tcp:8081
+
+# 4. Launch the installed dev-client build (package id com.personalsmartai.app)
+adb -s <serial> shell monkey -p com.personalsmartai.app -c android.intent.category.LAUNCHER 1
+```
+
+Notes:
+
+- `<serial>` is the id from `adb devices` (e.g. `10BD9F2QZR000BM`); omit `-s`
+  when only one device is attached.
+- The app must already be a **dev-client** build installed on the device
+  (`npx expo run:android` once, or install a debug APK) — Expo Go won't work,
+  custom native modules are required.
+- `adb reverse tcp:8081 tcp:8081` is what makes the phone find Metro on your
+  machine; re-run it after reconnecting the device.
+- Reload JS: press `r` in the Metro terminal, or shake the device / run
+  `adb -s <serial> shell input keyevent 82` for the dev menu.
+- Verify what's focused: `adb -s <serial> shell dumpsys activity activities | findstr ResumedActivity`.
+- Metro logs stream to the terminal running `npx expo start`; watch them for
+  bundle errors. Device-side crashes: `adb -s <serial> logcat`.
+
 The first time a chat screen loads, the active model's weights (tens/hundreds
 of MB) download from Hugging Face directly to the device and are cached —
 there's a progress banner while that happens. No model weights are ever

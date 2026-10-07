@@ -3,10 +3,10 @@
 // Sync rule, everywhere: per-row updatedAt cursors + tombstones,
 // last-write-wins per row, deletes retained as tombstones for 30 days.
 // Route tests run DB-free against the Memory* stores; production uses Pg*.
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { Pool } from "pg";
 
-export const TOMBSTONE_RETENTION_MS = 30 * 24 * 3_600_000;
+const TOMBSTONE_RETENTION_MS = 30 * 24 * 3_600_000;
 
 export interface SettingsRow {
   payload: Record<string, unknown>;
@@ -88,7 +88,7 @@ function tombstoneVisible(deletedAtMs: number | null, nowMs: number): boolean {
   return deletedAtMs === null || nowMs - deletedAtMs <= TOMBSTONE_RETENTION_MS;
 }
 
-export function newShareToken(): string {
+function newShareToken(): string {
   return randomBytes(24).toString("base64url");
 }
 
@@ -557,9 +557,4 @@ export class PgShareStore implements ShareStore {
     const row = res.rows[0];
     return row === undefined ? null : toShare(row);
   }
-}
-
-// Used in tests to give each app an isolated identity namespace.
-export function newTestId(prefix: string): string {
-  return `${prefix}-${randomUUID()}`;
 }

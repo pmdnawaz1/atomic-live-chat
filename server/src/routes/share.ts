@@ -19,7 +19,7 @@ async function shareNotFound(reply: FastifyReply, message: string): Promise<void
 // Best-effort markdown snapshot of a thread payload whose exact shape is
 // owned by the app. Known shapes (title + role/content messages) render as
 // headings; anything else falls back to a JSON block.
-export function buildSnapshotMd(payload: unknown): string {
+function buildSnapshotMd(payload: unknown): string {
   if (!isRecord(payload)) {
     return "# Shared thread\n\n(no content)\n";
   }
@@ -57,7 +57,7 @@ function escapeHtml(value: string): string {
 
 // Minimal markdown subset for the read-only page: #, ##, ### headings and
 // paragraphs. The snapshot is escaped first, so payload HTML cannot execute.
-export function renderSnapshotHtml(snapshotMd: string): string {
+function renderSnapshotHtml(snapshotMd: string): string {
   const blocks: string[] = [];
   for (const line of snapshotMd.split("\n")) {
     const trimmed = line.trim();

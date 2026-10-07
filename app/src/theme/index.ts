@@ -88,5 +88,3 @@ export function useTheme(): Theme {
   const scheme = useColorScheme();
   return scheme === 'dark' ? dark : light;
 }
-
-export const themes = { light, dark };

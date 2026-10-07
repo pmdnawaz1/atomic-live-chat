@@ -6,7 +6,7 @@ let configured = false;
  * Local notifications only — no push infrastructure, no server. Used for
  * "model download complete" and "response ready while backgrounded".
  */
-export async function ensureNotifications(): Promise<void> {
+async function ensureNotifications(): Promise<void> {
   if (configured) return;
   configured = true;
   try {

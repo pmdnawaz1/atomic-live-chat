@@ -14,7 +14,7 @@ function safeCodePoint(n: number): string {
   }
 }
 
-export function extractReadableText(html: string, maxChars = 4000): string {
+function extractReadableText(html: string, maxChars = 4000): string {
   const withoutNoise = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
     .replace(/<style[\s\S]*?<\/style>/gi, ' ')

@@ -296,10 +296,3 @@ export function stopGeneration(): void {
     // nothing running
   }
 }
-
-/** KV-cache usage of the loaded model, or null when nothing is loaded. */
-export function kvUsage(): { pos: number; maxSeqLen: number } | null {
-  if (!engine) return null;
-  const s = engine.runner.getKVCacheState();
-  return { pos: s.pos, maxSeqLen: s.maxSeqLen };
-}

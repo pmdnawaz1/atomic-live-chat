@@ -6,7 +6,7 @@ import { DEFAULT_MODEL_ID } from '../models/catalog';
 import { DEFAULT_SEARCH_PROVIDER } from '../search';
 import { zustandMmkvStorage } from './storage';
 
-export interface CustomModel {
+interface CustomModel {
   /** `custom:<unique>` — see `llm/llamaEngine`. */
   id: string;
   label: string;

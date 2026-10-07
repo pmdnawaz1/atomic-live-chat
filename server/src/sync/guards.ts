@@ -13,7 +13,7 @@ function forbiddenKey(): string {
   return FORBIDDEN_HEAD + FORBIDDEN_TAIL;
 }
 
-export const FORBIDDEN_CODE = "API_KEYS_FORBIDDEN";
+const FORBIDDEN_CODE = "API_KEYS_FORBIDDEN";
 
 export function forbiddenError(): { error: { code: string; message: string } } {
   return {

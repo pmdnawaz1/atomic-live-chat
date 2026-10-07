@@ -14,7 +14,7 @@ import { SeedMessage } from './useAssistant';
  * run must exercise: register a GGUF, load it, send, regenerate, stop.
  */
 
-export const CUSTOM_MODEL_PREFIX = 'custom:';
+const CUSTOM_MODEL_PREFIX = 'custom:';
 
 export function isCustomModelId(modelId: string): boolean {
   return modelId.startsWith(CUSTOM_MODEL_PREFIX);

@@ -15,7 +15,7 @@ export interface Persona {
   suggestedPrompts: string[];
 }
 
-export type ChatRole = 'user' | 'assistant';
+type ChatRole = 'user' | 'assistant';
 
 /**
  * A single turn in a branching conversation tree. Editing a message or
