@@ -1,4 +1,5 @@
 import type { ChatThread, MessageNode, PersonaId } from '../types';
+import { isPersonaId } from '../personas';
 
 /**
  * Pure sync payload builders + merge helpers (unit 4, app side).
@@ -89,8 +90,6 @@ export function buildThreadTombstone(id: string, deletedAtMs: number): ThreadRow
   return { id, payload: {}, updatedAt: toISO(deletedAtMs), deletedAt: toISO(deletedAtMs) };
 }
 
-const PERSONA_IDS: PersonaId[] = ['general', 'health', 'psychological', 'philosophy', 'grammar'];
-
 function isMessageNode(v: unknown): v is MessageNode {
   if (v === null || typeof v !== 'object') return false;
   const n = v as Record<string, unknown>;
@@ -109,7 +108,7 @@ export function parseThreadPayload(payload: unknown): Omit<ChatThread, 'id'> | n
   if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const p = payload as Record<string, unknown>;
   if (typeof p['title'] !== 'string') return null;
-  if (typeof p['personaId'] !== 'string' || !PERSONA_IDS.includes(p['personaId'] as PersonaId)) {
+  if (!isPersonaId(p['personaId'])) {
     return null;
   }
   if (typeof p['modelId'] !== 'string') return null;

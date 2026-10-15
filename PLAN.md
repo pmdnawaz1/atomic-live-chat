@@ -87,7 +87,7 @@ controls.
 
 ## 3. Feature Set (v1)
 
-1. **Chat** — threads, streaming token-by-token generation, markdown rendering, persona/system-prompt presets (General, Health, Psychological Support, Philosophy, Grammar/Writing Coach).
+1. **Chat** — threads, streaming token-by-token generation, markdown rendering, persona/system-prompt presets (General, Health, Psychological Support, Philosophy, Grammar/Writing Coach, Study Buddy, Code Helper, Translator).
 2. **In-app browser**
    - Tab-based mini-browser (WebView) reachable from chat.
    - "Search the web" action from any chat turn — runs a live search, shows results, lets the user open a page or hand it back to the model as grounding context.
@@ -164,6 +164,15 @@ fallback path if they want something outside this list.
    one part that needed real engineering care (edit/regenerate).
 8. **Model manager** — catalog/picker UI exists; download progress banner exists; still needs: storage/free-space UI, delete-to-free-space, background-download resilience testing.
 9. **Native builds** — `expo prebuild` + a real dev-client build on both platforms to actually exercise ExecuTorch inference end-to-end. **Not started** (this sandbox can install JS deps but can't run an iOS/Android simulator).
+
+10. **Memory pipeline (new-tech.md phases 0–5)** — per-message pipeline
+    (rewrite, classify, retrieve, budgeted context, stream, background
+    write-back) on one SQLite file (op-sqlite + FTS5, vec0-or-fallback
+    vectors), four caches, fact extraction, Memory screen, searching /
+    reading / answering status, offline stale fallback. **Done** in
+    `app/src/memory` (183 jest tests); needs the same first-device run as
+    everything above, plus low-end latency timing and the EmbeddingGemma
+    upgrade (hashing embedder today).
 
 ### Status (this pass)
 

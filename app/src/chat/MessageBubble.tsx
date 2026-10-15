@@ -246,29 +246,36 @@ function MessageBubble({
       </Pressable>
 
       {!!message.citations?.length && done && (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.sources}
-        >
-          {message.citations.map((c, i) => (
-            <Pressable
-              key={c.url + i}
-              onPress={() => (onOpenUrl ? onOpenUrl(c.url) : Linking.openURL(c.url))}
-              style={({ pressed }) => [
-                styles.sourceChip,
-                { backgroundColor: pressed ? theme.bgPressed : theme.bgInput },
-              ]}
-              accessibilityRole="link"
-              accessibilityLabel={`Source ${i + 1}: ${c.title}`}
-            >
-              <Text style={[styles.sourceIndex, { color: theme.textMuted }]}>{i + 1}</Text>
-              <Text style={[styles.sourceText, { color: theme.text }]} numberOfLines={1}>
-                {hostOf(c.url)}
-              </Text>
-            </Pressable>
-          ))}
-        </ScrollView>
+        <View>
+          {message.citationsStale ? (
+            <Text style={[styles.staleCaption, { color: theme.textFaint }]}>
+              Cached results — may be outdated
+            </Text>
+          ) : null}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.sources}
+          >
+            {message.citations.map((c, i) => (
+              <Pressable
+                key={c.url + i}
+                onPress={() => (onOpenUrl ? onOpenUrl(c.url) : Linking.openURL(c.url))}
+                style={({ pressed }) => [
+                  styles.sourceChip,
+                  { backgroundColor: pressed ? theme.bgPressed : theme.bgInput },
+                ]}
+                accessibilityRole="link"
+                accessibilityLabel={`Source ${i + 1}: ${c.title}`}
+              >
+                <Text style={[styles.sourceIndex, { color: theme.textMuted }]}>{i + 1}</Text>
+                <Text style={[styles.sourceText, { color: theme.text }]} numberOfLines={1}>
+                  {hostOf(c.url)}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
       )}
 
       {done && (
@@ -353,6 +360,7 @@ const styles = StyleSheet.create({
   assistantRow: { paddingHorizontal: 16, marginVertical: 6 },
   streamingDot: { width: 12, height: 12, borderRadius: 6, marginTop: 6 },
   sources: { gap: 6, paddingTop: 4, paddingBottom: 2 },
+  staleCaption: { fontSize: 11, paddingTop: 6 },
   sourceChip: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -9,6 +9,7 @@
  * Pure module (no React Native imports) so it's unit-tested directly.
  */
 import { parseThreadPayload } from '../sync/payload';
+import { isPersonaId } from '../personas';
 import type { ChatThread, PersonaId, SearchProviderId } from '../types';
 
 const BACKUP_FORMAT = 'personal-smart-ai-backup';
@@ -52,7 +53,6 @@ export function buildBackup(input: {
 
 export class BackupError extends Error {}
 
-const PERSONAS: PersonaId[] = ['general', 'health', 'psychological', 'philosophy', 'grammar'];
 const PROVIDERS: SearchProviderId[] = ['duckduckgo', 'brave', 'tavily'];
 
 /**
@@ -75,7 +75,9 @@ export function parseBackup(raw: string): { backup: Backup; skippedThreads: numb
     throw new BackupError("This isn't a Personal Smart AI backup file.");
   }
   if (typeof d['version'] !== 'number' || d['version'] > BACKUP_VERSION) {
-    throw new BackupError('This backup was made by a newer version of the app. Update the app to load it.');
+    throw new BackupError(
+      'This backup was made by a newer version of the app. Update the app to load it.'
+    );
   }
 
   const threads: ChatThread[] = [];
@@ -97,8 +99,8 @@ export function parseBackup(raw: string): { backup: Backup; skippedThreads: numb
     unknown
   >;
   const settings: BackupSettings = {};
-  if (PERSONAS.includes(s['activePersonaId'] as PersonaId)) {
-    settings.activePersonaId = s['activePersonaId'] as PersonaId;
+  if (isPersonaId(s['activePersonaId'])) {
+    settings.activePersonaId = s['activePersonaId'];
   }
   if (typeof s['activeModelId'] === 'string') settings.activeModelId = s['activeModelId'];
   if (PROVIDERS.includes(s['searchProviderId'] as SearchProviderId)) {

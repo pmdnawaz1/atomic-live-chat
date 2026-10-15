@@ -31,7 +31,18 @@ import { useMemoryStore } from '../store/memoryStore';
 import { getPath, getSiblingIds, resolveDeepestLeaf, deleteBranch } from '../store/messageTree';
 import { PERSONAS, expandSlashCommand } from '../personas';
 import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
-import { buildGroundingContext, composePrompt, needsLiveGrounding } from '../search/grounding';
+import { buildGroundingContext, composePrompt } from '../search/grounding';
+import { getMemoryDb } from '../memory/singleton';
+import { createEmbedder } from '../memory/embed';
+import { buildContext, slotBudgets } from '../memory/context';
+import {
+  checkSemanticCache,
+  planTurn,
+  storeSemanticReply,
+  writeBackTurn,
+} from '../memory/pipeline';
+import { scheduleWriteBack } from '../memory/background';
+import type { IntentKind } from '../memory/rewrite';
 import { SEARCH_PROVIDERS } from '../search';
 import { fetchPageText } from '../search/readability';
 import { shareMessageFile } from '../export/exportThread';
@@ -58,12 +69,16 @@ interface PendingContext {
 }
 
 /** What the reply is waiting on before its first token, shown under the typing dot. */
-type TurnStatus = 'searching' | 'thinking' | null;
+type TurnStatus = 'searching' | 'reading' | 'answering' | null;
 
 const STATUS_LABEL: Record<Exclude<TurnStatus, null>, { label: string; icon: IconName }> = {
   searching: { label: 'Searching the web…', icon: 'globe-outline' },
-  thinking: { label: 'Thinking…', icon: 'sparkles-outline' },
+  reading: { label: 'Reading sources…', icon: 'book-outline' },
+  answering: { label: 'Answering…', icon: 'sparkles-outline' },
 };
+
+/** Stateless text embedder for recall and caches; the store guards dim mismatches. */
+const pipelineEmbedder = createEmbedder();
 
 export default function AssistantSession({
   threadId,
@@ -217,7 +232,7 @@ export default function AssistantSession({
     setCachedDraft(threadId, v);
   };
 
-  const streamInto = async (text: string, assistantNodeId: string) => {
+  const streamInto = async (text: string, assistantNodeId: string): Promise<string> => {
     let accumulated = '';
     let lastFlush = 0;
     await sendMessage!(text, (token) => {
@@ -233,43 +248,84 @@ export default function AssistantSession({
         scrollToEnd();
       }
     });
-    updateMessageContent(threadId, assistantNodeId, cleanAssistantReply(accumulated));
+    const finalText = cleanAssistantReply(accumulated);
+    updateMessageContent(threadId, assistantNodeId, finalText);
     scrollToEnd();
+    return finalText;
   };
 
-  /** Assembles the prompt: pinned memory + (adaptive) live grounding + saved page context. */
+  /**
+   * Pipeline steps 1–5: plan the turn (rewrite + classify + recall), check
+   * the semantic cache, ground when needed, and assemble the budgeted prompt.
+   */
   const preparePrompt = async (
     text: string
-  ): Promise<{ promptText: string; citations?: SearchResult[] }> => {
+  ): Promise<{
+    promptText: string;
+    citations?: SearchResult[];
+    citationsStale?: boolean;
+    semanticReply?: string;
+    intent?: IntentKind;
+    rewritten?: string;
+  }> => {
+    const db = getMemoryDb();
+    const history = path.map((n) => ({ role: n.role, content: n.content }));
+    const plan = await planTurn({
+      text,
+      history,
+      db,
+      embedder: pipelineEmbedder,
+      sessionId: threadId,
+    });
+
+    const semanticHit = await checkSemanticCache({
+      db,
+      embedder: pipelineEmbedder,
+      query: plan.rewritten,
+      intent: plan.intent,
+    });
+    if (semanticHit) {
+      return {
+        promptText: '',
+        semanticReply: semanticHit.reply,
+        intent: plan.intent,
+        rewritten: plan.rewritten,
+      };
+    }
+
     let citations: SearchResult[] | undefined;
+    let citationsStale = false;
     let contextBlock: string | undefined;
     let searchFailed: string | undefined;
 
-    const shouldGround = groundingArmed || (!offline && needsLiveGrounding(text));
+    const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
+    const seedTokens = Math.ceil(estimatePathChars(path) / 4);
+    const room = Math.max(512, model.practicalContextTokens - seedTokens);
+
+    const shouldGround = groundingArmed || plan.intent === 'web_search';
     if (shouldGround) {
       setTurnStatus('searching');
       try {
-        const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
-        const remaining =
-          model.practicalContextTokens * 4 -
-          estimatePathChars(path) -
-          persona.systemPrompt.length -
-          1024;
         // Every grounding char is prompt the phone must prefill before the
-        // first token (~25 tok/s on a 1.2B model). The block is now a ranked
-        // fact sheet rather than raw page heads, so a modest budget still
-        // carries the answer.
-        const small = model.practicalContextTokens <= 2048;
-        const totalChars = Math.max(800, Math.min(small ? 2400 : 4500, remaining));
+        // first token (~25 tok/s on a 1.2B model). The block is a ranked
+        // fact sheet rather than raw page heads, so the web slot suffices.
+        const webChars = slotBudgets(room).web * 4;
         const grounding = await buildGroundingContext(
-          text,
+          plan.rewritten,
           searchProviderId,
           apiKey,
           4,
-          totalChars
+          Math.max(800, webChars),
+          {
+            db: db ?? undefined,
+            embedder: pipelineEmbedder,
+            offline,
+            onStage: () => setTurnStatus('reading'),
+          }
         );
         if (grounding.contextBlock) {
           citations = grounding.results;
+          citationsStale = grounding.stale;
           contextBlock = grounding.contextBlock;
         } else {
           searchFailed = 'no results';
@@ -279,17 +335,62 @@ export default function AssistantSession({
       }
     }
 
-    setTurnStatus('thinking');
+    setTurnStatus('answering');
+    // Budget the injected block (engine history already carries the seed):
+    // summary + memories + web shed in drop order when room runs out.
+    const ctx = buildContext({
+      contextTokens: room,
+      systemPrompt: persona.systemPrompt,
+      pinnedFacts: [...pinnedNotes, ...plan.facts],
+      recentTurns: [],
+      summary: plan.summary,
+      memories: plan.memories,
+      webBlock: contextBlock,
+    });
     return {
       promptText: composePrompt({
         question: text,
-        contextBlock,
-        pinnedNotes,
+        contextBlock: ctx.webBlock,
+        pinnedNotes: ctx.pinnedFacts,
+        summary: ctx.summary,
+        memories: ctx.memories,
         attachment: pendingContext?.block,
         searchFailed,
       }),
       citations,
+      citationsStale,
+      intent: plan.intent,
+      rewritten: plan.rewritten,
     };
+  };
+
+  /** Pipeline step 6: persist the turn off the interaction path. Never blocks the UI. */
+  const persistTurn = (
+    userText: string,
+    assistantText: string,
+    intent?: IntentKind,
+    rewritten?: string
+  ) => {
+    const db = getMemoryDb();
+    if (!db) return;
+    scheduleWriteBack(async () => {
+      if (intent && intent !== 'web_search') {
+        await storeSemanticReply({
+          db,
+          embedder: pipelineEmbedder,
+          query: rewritten ?? userText,
+          intent,
+          reply: assistantText,
+        });
+      }
+      await writeBackTurn({
+        db,
+        embedder: pipelineEmbedder,
+        sessionId: threadId,
+        userText,
+        assistantText,
+      });
+    });
   };
 
   const runNewTurn = async (text: string, parentId: string | null) => {
@@ -298,17 +399,28 @@ export default function AssistantSession({
     setWaitingForFirstToken(true);
     let succeeded = false;
     try {
-      const { promptText, citations } = await preparePrompt(text);
+      const { promptText, citations, citationsStale, semanticReply, intent, rewritten } =
+        await preparePrompt(text);
 
       const assistantId = addMessage(threadId, parentId, {
         role: 'assistant',
         content: '',
         citations,
+        citationsStale,
       });
       setStreamingMessageId(assistantId);
-      await streamInto(promptText, assistantId);
+      let finalText: string;
+      if (semanticReply !== undefined) {
+        // Near-duplicate of a recent answer: reuse it with no model call.
+        finalText = cleanAssistantReply(semanticReply);
+        setWaitingForFirstToken(false);
+        updateMessageContent(threadId, assistantId, finalText);
+      } else {
+        finalText = await streamInto(promptText, assistantId);
+      }
       succeeded = true;
       setPendingContext(null);
+      persistTurn(text, finalText, intent, rewritten);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       addMessage(threadId, parentId, {
@@ -343,9 +455,19 @@ export default function AssistantSession({
         setWaitingForFirstToken(true);
         setStreamingMessageId(targetNodeId);
         try {
-          const { promptText, citations } = await preparePrompt(autoSend);
-          if (citations?.length) setMessageCitations(threadId, targetNodeId, citations);
-          await streamInto(promptText, targetNodeId);
+          const { promptText, citations, citationsStale, semanticReply, intent, rewritten } =
+            await preparePrompt(autoSend);
+          if (citations?.length)
+            setMessageCitations(threadId, targetNodeId, citations, citationsStale);
+          let finalText: string;
+          if (semanticReply !== undefined) {
+            finalText = cleanAssistantReply(semanticReply);
+            setWaitingForFirstToken(false);
+            updateMessageContent(threadId, targetNodeId, finalText);
+          } else {
+            finalText = await streamInto(promptText, targetNodeId);
+          }
+          persistTurn(autoSend, finalText, intent, rewritten);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
           updateMessageContent(
@@ -538,7 +660,12 @@ export default function AssistantSession({
     ];
     if (node.role === 'user') {
       actions.push(
-        { key: 'edit', label: 'Edit & resend', icon: 'pencil-outline', onPress: () => handleEdit(node) },
+        {
+          key: 'edit',
+          label: 'Edit & resend',
+          icon: 'pencil-outline',
+          onPress: () => handleEdit(node),
+        },
         {
           key: 'search',
           label: 'Search the web',
@@ -610,7 +737,11 @@ export default function AssistantSession({
         </DownloadBanner>
       )}
       {!!error && (
-        <DownloadBanner label={`Couldn't load ${modelLabel}: ${error.message}`} progress={0} isError>
+        <DownloadBanner
+          label={`Couldn't load ${modelLabel}: ${error.message}`}
+          progress={0}
+          isError
+        >
           <Pressable
             onPress={() => onRebuildSession({ seed: buildSeed(thread, thread.activeLeafId) })}
             style={({ pressed }) => [
@@ -648,11 +779,7 @@ export default function AssistantSession({
                   }}
                   onOpenUrl={openUrl}
                   onOpenCanvas={openCanvas}
-                  onRegenerate={
-                    isAssistant && !sending
-                      ? () => handleRegenerate(item)
-                      : undefined
-                  }
+                  onRegenerate={isAssistant && !sending ? () => handleRegenerate(item) : undefined}
                   onShare={isAssistant ? () => void shareMessageFile(item) : undefined}
                   versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
                   versionCount={siblings.length > 1 ? siblings.length : undefined}

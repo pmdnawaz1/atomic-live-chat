@@ -101,13 +101,33 @@ export function chunkText(text: string): string[] {
         chunks.push(current);
         current = sentence;
       } else {
-        current = current && !current.endsWith('— ') ? `${current} ${sentence}` : `${current}${sentence}`;
+        current =
+          current && !current.endsWith('— ') ? `${current} ${sentence}` : `${current}${sentence}`;
       }
       first = false;
     }
     if (current.length >= 40) chunks.push(current);
   }
   return chunks;
+}
+
+/**
+ * Merges sentence-sized chunks into ~200–300 token passages (~1000 chars)
+ * for grounding: one passage carries a whole fact instead of a fragment.
+ */
+export function chunkTextLong(text: string, targetChars = 1000): string[] {
+  const out: string[] = [];
+  let current = '';
+  for (const c of chunkText(text)) {
+    if (current && current.length + c.length + 1 > targetChars) {
+      out.push(current);
+      current = c;
+    } else {
+      current = current ? `${current} ${c}` : c;
+    }
+  }
+  if (current) out.push(current);
+  return out;
 }
 
 function scoreChunk(chunk: string, terms: string[]): number {
@@ -146,6 +166,18 @@ export function rankChunks(
     .filter((c) => c.score > 0);
 }
 
+/** `rankChunks` over long passages — the grounding ranker. */
+export function rankChunksLong(
+  text: string,
+  query: string,
+  extraTerms: string[] = []
+): { chunk: string; index: number; score: number }[] {
+  const terms = [...new Set([...queryTerms(query), ...extraTerms])];
+  return chunkTextLong(text)
+    .map((chunk, index) => ({ chunk, index, score: scoreChunk(chunk, terms) }))
+    .filter((c) => c.score > 0);
+}
+
 /**
  * Returns the most query-relevant passages of `text`, joined, within
  * `budgetChars`. Falls back to the first meaningful chunks when nothing
@@ -161,7 +193,8 @@ export function selectRelevantPassages(text: string, query: string, budgetChars:
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score || a.index - b.index);
 
-  const pool = ranked.length > 0 ? ranked : chunks.map((chunk, index) => ({ chunk, index, score: 0 }));
+  const pool =
+    ranked.length > 0 ? ranked : chunks.map((chunk, index) => ({ chunk, index, score: 0 }));
 
   const picked: { chunk: string; index: number }[] = [];
   let used = 0;

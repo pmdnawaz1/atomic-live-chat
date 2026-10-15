@@ -5,7 +5,8 @@ import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useMemoryStore } from '../store/memoryStore';
 import { storage } from '../store/storage';
-import type { ChatThread, PersonaId, SearchProviderId } from '../types';
+import type { ChatThread, SearchProviderId } from '../types';
+import { isPersonaId } from '../personas';
 import {
   apiCreateShare,
   apiChangePassword,
@@ -388,7 +389,6 @@ async function flush(): Promise<string> {
   }
 }
 
-const KNOWN_PERSONAS: PersonaId[] = ['general', 'health', 'psychological', 'philosophy', 'grammar'];
 const KNOWN_PROVIDERS: SearchProviderId[] = ['duckduckgo', 'brave', 'tavily'];
 
 function applyPull(pull: PullResult, meta: SyncMeta): void {
@@ -431,8 +431,8 @@ function applyPull(pull: PullResult, meta: SyncMeta): void {
           updatedAt: pull.settings.updatedAt,
         }) === 'remote'
       ) {
-        if (KNOWN_PERSONAS.includes(remotePayload.persona as PersonaId)) {
-          s.setActivePersona(remotePayload.persona as PersonaId);
+        if (isPersonaId(remotePayload.persona)) {
+          s.setActivePersona(remotePayload.persona);
         }
         if (remotePayload.model) s.setActiveModel(remotePayload.model);
         if (KNOWN_PROVIDERS.includes(remotePayload.provider as SearchProviderId)) {

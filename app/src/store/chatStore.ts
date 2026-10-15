@@ -18,7 +18,12 @@ interface ChatState {
   addMessage: (
     threadId: string,
     parentId: string | null,
-    message: { role: 'user' | 'assistant'; content: string; citations?: SearchResult[] }
+    message: {
+      role: 'user' | 'assistant';
+      content: string;
+      citations?: SearchResult[];
+      citationsStale?: boolean;
+    }
   ) => string;
   updateMessageContent: (threadId: string, nodeId: string, content: string) => void;
   /** Rewinds/advances the displayed tip to an exact node (e.g. "edit" rewinding to a parent). */
@@ -32,7 +37,12 @@ interface ChatState {
   renameThread: (threadId: string, title: string) => void;
   deleteAllThreads: () => void;
   setThreadModel: (threadId: string, modelId: string) => void;
-  setMessageCitations: (threadId: string, nodeId: string, citations: SearchResult[]) => void;
+  setMessageCitations: (
+    threadId: string,
+    nodeId: string,
+    citations: SearchResult[],
+    citationsStale?: boolean
+  ) => void;
   setDraft: (threadId: string, text: string) => void;
   clearDraft: (threadId: string) => void;
   /**
@@ -168,7 +178,9 @@ export const useChatStore = create<ChatState>()(
         const clean = title.replace(/\s+/g, ' ').trim().slice(0, 80);
         if (!clean) return;
         set((state) => ({
-          threads: state.threads.map((t) => (t.id === threadId ? touchThread(t, { title: clean }) : t)),
+          threads: state.threads.map((t) =>
+            t.id === threadId ? touchThread(t, { title: clean }) : t
+          ),
         }));
       },
 
@@ -190,11 +202,17 @@ export const useChatStore = create<ChatState>()(
         }));
       },
 
-      setMessageCitations: (threadId, nodeId, citations) => {
+      setMessageCitations: (threadId, nodeId, citations, citationsStale) => {
         set((state) => ({
           threads: state.threads.map((t) =>
             t.id === threadId && t.nodes[nodeId]
-              ? { ...t, nodes: { ...t.nodes, [nodeId]: { ...t.nodes[nodeId], citations } } }
+              ? {
+                  ...t,
+                  nodes: {
+                    ...t.nodes,
+                    [nodeId]: { ...t.nodes[nodeId], citations, citationsStale },
+                  },
+                }
               : t
           ),
         }));

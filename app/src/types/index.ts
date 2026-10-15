@@ -1,6 +1,14 @@
 import type { IconName } from '../ui/Icon';
 
-export type PersonaId = 'general' | 'health' | 'psychological' | 'philosophy' | 'grammar';
+export type PersonaId =
+  | 'general'
+  | 'health'
+  | 'psychological'
+  | 'philosophy'
+  | 'grammar'
+  | 'study'
+  | 'code'
+  | 'translate';
 
 export interface Persona {
   id: PersonaId;
@@ -32,6 +40,8 @@ export interface MessageNode {
   createdAt: number;
   /** Populated when the answer was grounded with live web results. */
   citations?: SearchResult[];
+  /** True when the citations came from an expired cache row (offline): the UI labels them cached. */
+  citationsStale?: boolean;
 }
 
 export interface ChatThread {

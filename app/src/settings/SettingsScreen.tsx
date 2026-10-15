@@ -14,12 +14,7 @@ import { PersonaId, SearchProviderId } from '../types';
 import { useTheme } from '../theme';
 import AuthScreen from '../account/AuthScreen';
 import { useSessionStore } from '../sync/sessionStore';
-import {
-  useSyncStore,
-  deleteAccountEverywhere,
-  importFromLink,
-  syncNow,
-} from '../sync/syncEngine';
+import { useSyncStore, deleteAccountEverywhere, importFromLink, syncNow } from '../sync/syncEngine';
 import ScreenHeader from '../ui/ScreenHeader';
 import { ListGroup, ListRow } from '../ui/Sheet';
 import { IconButton, type IconName } from '../ui/Icon';
@@ -142,7 +137,10 @@ export default function SettingsScreen() {
       const { result, chats } = await exportEverything();
       if (result === 'saved') {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert('Backup saved', `${chats} chat${chats === 1 ? '' : 's'}, your memory and preferences were saved to the folder you picked.`);
+        Alert.alert(
+          'Backup saved',
+          `${chats} chat${chats === 1 ? '' : 's'}, your memory and preferences were saved to the folder you picked.`
+        );
       }
     } catch (e) {
       Alert.alert('Backup failed', (e as Error).message);
@@ -359,6 +357,12 @@ export default function SettingsScreen() {
         </ListGroup>
 
         <ListGroup title="App">
+          <ListRow
+            icon="bookmark-outline"
+            title="Memory"
+            chevron
+            onPress={() => navigation.navigate('Memory')}
+          />
           <ListRow
             icon="hardware-chip-outline"
             title="Models"

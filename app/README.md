@@ -19,6 +19,10 @@ the full architecture and rationale.
   stay on-device), encrypted at rest with a key held in the OS keychain/
   keystore (`expo-secure-store`) — not just an on-device promise, an
   encrypted-on-device one
+- `src/memory`: per-message pipeline (rewrite → classify → retrieve →
+  budgeted context → stream → background write-back) on one SQLite file
+  via `@op-engineering/op-sqlite`, with FTS5 + vector hybrid recall and
+  web-search / embedding / semantic caches
 
 ## Project layout
 
@@ -34,6 +38,9 @@ src/
   llm/          engine sessions: ExecuTorch builtin (useBuiltinAssistant) + llama.rn
                 fallback for user-registered GGUF files (llamaEngine)
   models/       model catalog + picker screen, storage meter, custom GGUF registration
+  memory/       per-message pipeline: SQLite store, rewrite/classify, rolling
+                summary, budgeted context, caches, fact extraction, recall,
+                background write-back, Memory screen
   network/      offline detection hook (grounding/search pause when offline)
   notifications/ local notifications (download complete, response ready)
   onboarding/   first-run explainer, shown once
@@ -59,6 +66,36 @@ src/
   devices and create shareable read-only links. Everything else stays local; API
   keys never leave the device. Server code lives in `../server` (see its README
   and `../docs/plans/2026-09-23-backend-accounts-sync-share.md`).
+
+## Memory pipeline
+
+Every message runs the same six steps (`src/memory/pipeline.ts`, planned in
+[`/new-tech.md`](../new-tech.md)): rewrite the follow-up into a standalone
+query and classify the intent (chat / web search / memory recall / tool
+action), retrieve facts + hybrid memory + cached web results, build a fixed
+token-budget context (system → facts → summary → memories → web, shed in
+drop order), stream the reply, then write back in the background (log the
+turn, embed it, extract facts, roll the summary, enforce caps).
+
+- One SQLite file (`personal-smart-ai.sqlite`, op-sqlite): message log,
+  rolling summaries, durable facts, semantic chunks (FTS5), search /
+  embedding / semantic caches. The same SQL runs in jest via
+  `better-sqlite3` (devDependency, never bundled), including real FTS5.
+- Vector search uses `vec0` when the module is present and a capped BLOB
+  table with brute-force cosine otherwise — stock op-sqlite builds take the
+  fallback automatically. To enable `vec0` on device, bundle the sqlite-vec
+  extension and call `loadExtension` before the store initializes.
+- Embeddings are a deterministic hashing model today (`HashEmbedder`, 256
+  dims). The recall path is embedder-agnostic: the planned upgrade is an
+  EmbeddingGemma GGUF run through llama.rn's embedding API (see the note in
+  `src/memory/embed.ts`).
+- Degraded modes are normal, not errors: no op-sqlite (Expo Go) → chat
+  works with MMKV-only state; offline → stale cached answers labeled
+  "Cached results"; dim mismatch → keyword-only recall.
+- Performance budgets live in `src/memory/budgets.test.ts` (recall over
+  1000 chunks, 50-turn context build, 100-text batch embed). They guard
+  against regressions on CI — first-device-run work still includes timing
+  the pipeline on the weakest supported phone.
 
 ## Running
 

@@ -28,6 +28,7 @@ function threadToMarkdown(thread: ChatThread): string {
   for (const n of path) {
     lines.push(n.role === 'user' ? '## You' : '## Assistant', '', n.content, '');
     if (n.citations?.length) {
+      if (n.citationsStale) lines.push('_Sources were cached and may be outdated._');
       for (const [i, c] of n.citations.entries()) {
         lines.push(`[${i + 1}] ${c.title} — ${c.url}`);
       }

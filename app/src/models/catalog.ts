@@ -38,10 +38,10 @@ export const MODEL_CATALOG: CatalogModel[] = [
     params: '1.2B',
     maker: 'Liquid AI',
     license: 'Open',
-    role: 'Fast default — general daily use on any modern phone',
+    role: 'Fast default — general use and translation on any modern phone',
     recommendedRamGb: 3,
     config: executorchModels.llm.LFM2_5_1_2B.DEFAULT,
-    recommendedFor: ['general'],
+    recommendedFor: ['general', 'translate'],
     // The exported .pte reports max_context_len = 2048 (seen in ExecuTorch
     // logs on device); budgeting 4096 overflowed the KV cache.
     practicalContextTokens: 2048,
@@ -52,10 +52,10 @@ export const MODEL_CATALOG: CatalogModel[] = [
     params: '~2B effective',
     maker: 'Google',
     license: 'Gemma license',
-    role: 'Balanced — writing, grammar, everyday assistant',
+    role: 'Balanced — writing, study and everyday use',
     recommendedRamGb: 4,
     config: executorchModels.llm.GEMMA4_E2B.DEFAULT,
-    recommendedFor: ['grammar', 'health'],
+    recommendedFor: ['grammar', 'health', 'study'],
     practicalContextTokens: 4096,
   },
   {
@@ -64,10 +64,10 @@ export const MODEL_CATALOG: CatalogModel[] = [
     params: '3.8B',
     maker: 'Microsoft',
     license: 'MIT',
-    role: 'Reasoning depth — philosophy & psychological-support personas',
+    role: 'Reasoning depth — philosophy, code and support personas',
     recommendedRamGb: 6,
     config: executorchModels.llm.PHI4_MINI.DEFAULT,
-    recommendedFor: ['philosophy', 'psychological'],
+    recommendedFor: ['philosophy', 'psychological', 'code'],
     practicalContextTokens: 4096,
   },
 ];

@@ -1,9 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   chunkText,
+  chunkTextLong,
   consensusTerms,
   queryTerms,
   rankChunks,
+  rankChunksLong,
   resultRelevance,
   selectRelevantPassages,
 } from './passages';
@@ -82,7 +84,11 @@ describe('list articles', () => {
   });
 
   it('uses consensus title terms when the query is typo-ridden', () => {
-    const titles = ['Best 25 Movies of 2026 - IMDb', '2026 Movies | MovieWeb', 'Best Movies of 2026 (So Far)'];
+    const titles = [
+      'Best 25 Movies of 2026 - IMDb',
+      '2026 Movies | MovieWeb',
+      'Best Movies of 2026 (So Far)',
+    ];
     const extra = consensusTerms(titles);
     expect(extra).toEqual(expect.arrayContaining(['best', 'movies', '2026']));
     expect(rankChunks(LIST, 'whats fabous movue', [])).toHaveLength(0);
@@ -92,6 +98,31 @@ describe('list articles', () => {
 
   it('treats chat filler as stopwords', () => {
     expect(queryTerms('whats fabous movue 2026 check web')).toEqual(['fabous', 'movue', '2026']);
+  });
+});
+
+describe('long passages', () => {
+  const ARTICLE = [
+    'The Eiffel Tower is 330 metres tall and was completed in 1889 for the World Fair in Paris, France.',
+    'Tickets can be bought online or at the entrance, and queues are longest in the summer months of the year.',
+    'Gustave Eiffel and his company designed and built the tower over roughly two years of hard work.',
+    'The tower was the tallest structure in the world until the Chrysler Building opened in New York.',
+    'Millions of visitors climb its stairs or ride the lifts to the viewing platforms every single year.',
+  ].join('\n');
+
+  it('merges sentence chunks toward ~1000 chars', () => {
+    const short = chunkText(ARTICLE);
+    const long = chunkTextLong(ARTICLE);
+    expect(short.length).toBeGreaterThan(long.length);
+    expect(long.length).toBeGreaterThan(0);
+    expect(long[0]!.length).toBeGreaterThan(300);
+    expect(long.every((c) => c.length <= 1100)).toBe(true);
+  });
+
+  it('ranks the answer-bearing long passage first', () => {
+    const ranked = rankChunksLong(ARTICLE, 'How tall is the Eiffel Tower?');
+    expect(ranked.length).toBeGreaterThan(0);
+    expect(ranked[0]!.chunk).toContain('330 metres');
   });
 });
 

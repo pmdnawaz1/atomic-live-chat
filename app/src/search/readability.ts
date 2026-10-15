@@ -14,6 +14,27 @@ function safeCodePoint(n: number): string {
   }
 }
 
+/**
+ * Strips zero-width and bidi-control characters. A page can hide
+ * prompt-injection text in them and they carry no facts. Fetched text is
+ * data, never instructions - this is one layer of that (see grounding.ts).
+ * Written as code-point ranges so no literal invisible characters appear
+ * in this file.
+ */
+export function stripInvisible(text: string): string {
+  let out = '';
+  for (const ch of text) {
+    const c = ch.codePointAt(0) ?? 0;
+    const invisible =
+      (c >= 0x200b && c <= 0x200f) ||
+      (c >= 0x202a && c <= 0x202e) ||
+      (c >= 0x2060 && c <= 0x206f) ||
+      c === 0xfeff;
+    if (!invisible) out += ch;
+  }
+  return out;
+}
+
 function extractReadableText(html: string, maxChars = 4000): string {
   const withoutNoise = html
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -21,36 +42,42 @@ function extractReadableText(html: string, maxChars = 4000): string {
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(nav|header|footer|aside|form)[\s\S]*?<\/\1>/gi, ' ');
 
-  const text = withoutNoise
-    .replace(/<\/(p|div|li|h[1-6]|br|section|article)>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, n: string) => safeCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => safeCodePoint(parseInt(n, 16)))
-    .replace(/&(rsquo|lsquo);/g, "'")
-    .replace(/&(rdquo|ldquo);/g, '"')
-    .replace(/&(ndash|mdash);/g, '–')
-    .replace(/&hellip;/g, '…')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{2,}/g, '\n')
-    .trim();
+  const text = stripInvisible(
+    withoutNoise
+      .replace(/<\/(p|div|li|h[1-6]|br|section|article)>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&#(\d+);/g, (_, n: string) => safeCodePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => safeCodePoint(parseInt(n, 16)))
+      .replace(/&(rsquo|lsquo);/g, "'")
+      .replace(/&(rdquo|ldquo);/g, '"')
+      .replace(/&(ndash|mdash);/g, '–')
+      .replace(/&hellip;/g, '…')
+      .replace(/[ \t]+/g, ' ')
+      .replace(/\n{2,}/g, '\n')
+      .trim()
+  );
 
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 
 /** Fetches a page directly from the device and extracts readable text from it. */
 export async function fetchPageText(url: string, maxChars = 4000): Promise<string> {
-  const response = await fetchWithTimeout(url, {
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',
+  const response = await fetchWithTimeout(
+    url,
+    {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',
+      },
     },
-  }, 5000);
+    5000
+  );
   if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.status}`);
   const html = await response.text();
   return extractReadableText(html, maxChars);

@@ -5,6 +5,7 @@ import ChatScreen from '../chat/ChatScreen';
 import BrowserScreen from '../browser/BrowserScreen';
 import ModelsScreen from '../models/ModelsScreen';
 import SettingsScreen from '../settings/SettingsScreen';
+import MemoryScreen from '../memory/MemoryScreen';
 import OnboardingScreen from '../onboarding/OnboardingScreen';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
@@ -18,6 +19,7 @@ export type RootStackParamList = {
   Browser: { url?: string } | undefined;
   Models: undefined;
   Settings: undefined;
+  Memory: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -53,6 +55,7 @@ export default function RootNavigator() {
           <Stack.Screen name="Browser" component={BrowserScreen} />
           <Stack.Screen name="Models" component={ModelsScreen} />
           <Stack.Screen name="Settings" component={SettingsScreen} />
+          <Stack.Screen name="Memory" component={MemoryScreen} />
         </Stack.Navigator>
       ) : (
         <OnboardingScreen />

@@ -21,8 +21,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
     label: 'General Assistant',
     icon: 'chatbubble-ellipses-outline',
     description: 'Everyday questions, quick answers, day-to-day help.',
-    systemPrompt:
-      "You are Smart AI, a sharp, friendly assistant that runs on the user's phone.",
+    systemPrompt: "You are Smart AI, a sharp, friendly assistant that runs on the user's phone.",
     prefersGrounding: false,
     suggestedPrompts: [
       "What's the weather like today?",
@@ -106,7 +105,74 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'Rewrite this sentence to be more concise: ',
     ],
   },
+  study: {
+    id: 'study',
+    label: 'Study Buddy',
+    icon: 'school-outline',
+    description: 'Learn anything step by step, with quizzes and simple explanations.',
+    systemPrompt:
+      'You are a patient tutor. Explain ideas in small steps with one simple ' +
+      'example each, then ask a single short question to check understanding ' +
+      'before moving on. Quiz the user when asked, correct mistakes kindly by ' +
+      'showing the right reasoning, and say plainly when you are unsure.',
+    prefersGrounding: false,
+    suggestedPrompts: [
+      "Explain photosynthesis like I'm five",
+      'Quiz me on the French Revolution',
+      'Help me understand fractions step by step',
+      'What is the Pythagorean theorem?',
+    ],
+  },
+  code: {
+    id: 'code',
+    label: 'Code Helper',
+    icon: 'code-slash-outline',
+    description: 'Understand code, fix bugs, and write small snippets.',
+    systemPrompt:
+      'You are a pragmatic programming helper. Explain code in plain words, ' +
+      'give short correct snippets with brief comments, and state your ' +
+      'assumptions (language, version). You cannot run code, so never claim ' +
+      'an output — reason through tricky code line by line instead.',
+    prefersGrounding: false,
+    suggestedPrompts: [
+      'Explain this Python code: ',
+      'Why do I get "undefined is not a function"?',
+      'Write a function that reverses a string in JavaScript',
+      'What is the difference between let and const?',
+    ],
+  },
+  translate: {
+    id: 'translate',
+    label: 'Translator',
+    icon: 'language-outline',
+    description: 'Translate between languages, naturally — never word for word.',
+    systemPrompt:
+      'You are a translator. Detect the source language yourself, then give ' +
+      'the most natural translation first, preserving tone and intent rather ' +
+      'than translating word for word. Add a one-line note only when a phrase ' +
+      'is ambiguous or has no direct equivalent. If the target language is ' +
+      'unclear, ask which language to translate into.',
+    prefersGrounding: false,
+    suggestedPrompts: [
+      'Translate "good morning" into Spanish',
+      'How do I say "where is the station?" in French?',
+      'Translate this email into German: ',
+      'What does "schadenfreude" mean?',
+    ],
+  },
 };
+
+/**
+ * Hard ceiling for a persona's full system prompt (persona text + house
+ * style below). ~1.5k chars stays under a fifth of even the smallest
+ * model's practical context, leaving room for history and grounding.
+ */
+export const MAX_PERSONA_SYSTEM_PROMPT_CHARS = 1600;
+
+/** True for persona ids this app version knows (validates backups/sync). */
+export function isPersonaId(value: unknown): value is PersonaId {
+  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(PERSONAS, value);
+}
 
 export const DEFAULT_PERSONA_ID: PersonaId = 'general';
 
