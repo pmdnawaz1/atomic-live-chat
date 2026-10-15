@@ -381,6 +381,62 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       expect(page.statusCode).toBe(200);
       expect(page.headers["content-type"]).toContain("text/html");
       expect(page.body).toContain("Trip plan");
+    });
+  });
+
+  it("snapshots a node-tree thread payload and renders code blocks correctly", async () => {
+    await withApp(async (app) => {
+      const { accessToken } = await register(app);
+      const headers = authHeaders(accessToken);
+
+      await app.inject({
+        method: "PUT",
+        url: "/v1/sync/threads",
+        headers,
+        payload: {
+          threads: [
+            {
+              id: "tree-thread",
+              payload: {
+                title: "Tree Chat",
+                personaId: "general",
+                modelId: "m1",
+                nodes: {
+                  n1: { id: "n1", parentId: null, childIds: ["n2"], role: "user", content: "Hello tree", createdAt: 100 },
+                  n2: { id: "n2", parentId: "n1", childIds: [], role: "assistant", content: "```ts\nconsole.log(1);\n```", createdAt: 200 },
+                },
+                rootIds: ["n1"],
+                activeLeafId: "n2",
+                createdAt: 100,
+                updatedAt: 200,
+              },
+              updatedAt: "2026-09-22T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+
+      const created = await app.inject({
+        method: "POST",
+        url: "/v1/share",
+        headers,
+        payload: { threadId: "tree-thread" },
+      });
+      expect(created.statusCode).toBe(201);
+      const { token } = created.json() as { token: string };
+
+      const resolved = await app.inject({ method: "GET", url: `/v1/share/${token}` });
+      expect(resolved.statusCode).toBe(200);
+      const body = resolved.json() as { snapshotMd: string };
+      expect(body.snapshotMd).toContain("# Tree Chat");
+      expect(body.snapshotMd).toContain("## user");
+      expect(body.snapshotMd).toContain("Hello tree");
+      expect(body.snapshotMd).toContain("## assistant");
+
+      const page = await app.inject({ method: "GET", url: `/s/${token}` });
+      expect(page.statusCode).toBe(200);
+      expect(page.body).toContain("<h2>user</h2>");
+      expect(page.body).toContain("<pre><code>console.log(1);</code></pre>");
 
       const revoked = await app.inject({
         method: "DELETE",

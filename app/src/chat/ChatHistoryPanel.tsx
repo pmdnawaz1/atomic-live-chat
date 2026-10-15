@@ -177,7 +177,11 @@ export default function ChatHistoryPanel({
                 returnKeyType="search"
               />
               {query ? (
-                <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+                <Pressable
+                  onPress={() => setQuery('')}
+                  hitSlop={8}
+                  accessibilityLabel="Clear search"
+                >
                   <Icon name="close-circle" size={18} color={theme.textFaint} />
                 </Pressable>
               ) : null}
@@ -301,7 +305,8 @@ export default function ChatHistoryPanel({
               if (t) {
                 exportChat(t)
                   .then((r) => {
-                    if (r === 'saved') Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                    if (r === 'saved')
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                   })
                   .catch((e: unknown) => Alert.alert('Save failed', (e as Error).message));
               }
@@ -341,7 +346,12 @@ export default function ChatHistoryPanel({
         </ListGroup>
       </Sheet>
 
-      <Sheet visible={!!renaming} onClose={() => setRenaming(null)} title="Rename chat" scroll={false}>
+      <Sheet
+        visible={!!renaming}
+        onClose={() => setRenaming(null)}
+        title="Rename chat"
+        scroll={false}
+      >
         <View style={[styles.renameField, { backgroundColor: theme.bgInput }]}>
           <TextInput
             style={[styles.renameInput, { color: theme.text }]}

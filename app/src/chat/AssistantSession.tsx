@@ -22,6 +22,8 @@ import SuggestedPrompts from './SuggestedPrompts';
 import MessageActionSheet, { MessageAction } from './MessageActionSheet';
 import SearchResultsSheet from './SearchResultsSheet';
 import CanvasSheet from './CanvasSheet';
+import TraceSheet from './TraceSheet';
+import { addTurnTrace, getTraceById, TurnTrace, WebSearchTrace } from '../logging/traceLogger';
 import type { AssistantSessionValue } from '../llm/useAssistant';
 import { isCustomModelId } from '../llm/llamaEngine';
 import { buildSeed, estimatePathChars } from '../llm/seed';
@@ -143,6 +145,7 @@ export default function AssistantSession({
   const [searching, setSearching] = useState(false);
   const [canvas, setCanvas] = useState<{ title: string; text: string } | null>(null);
   const [showJump, setShowJump] = useState(false);
+  const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
   const listRef = useRef<FlashListRef<MessageNode>>(null);
   const autoSentRef = useRef(false);
   const download = session.download;
@@ -267,6 +270,12 @@ export default function AssistantSession({
     semanticReply?: string;
     intent?: IntentKind;
     rewritten?: string;
+    planFacts?: string[];
+    planMemories?: string[];
+    summaryUsed?: boolean;
+    webTrace?: WebSearchTrace | null;
+    ctx?: ReturnType<typeof buildContext>;
+    room?: number;
   }> => {
     const db = getMemoryDb();
     const history = path.map((n) => ({ role: n.role, content: n.content }));
@@ -277,6 +286,10 @@ export default function AssistantSession({
       embedder: pipelineEmbedder,
       sessionId: threadId,
     });
+
+    const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
+    const seedTokens = Math.ceil(estimatePathChars(path) / 4);
+    const room = Math.max(512, model.practicalContextTokens - seedTokens);
 
     const semanticHit = await checkSemanticCache({
       db,
@@ -290,6 +303,12 @@ export default function AssistantSession({
         semanticReply: semanticHit.reply,
         intent: plan.intent,
         rewritten: plan.rewritten,
+        planFacts: plan.facts,
+        planMemories: plan.memories,
+        summaryUsed: !!plan.summary,
+        webTrace: null,
+        ctx: undefined,
+        room,
       };
     }
 
@@ -297,10 +316,6 @@ export default function AssistantSession({
     let citationsStale = false;
     let contextBlock: string | undefined;
     let searchFailed: string | undefined;
-
-    const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
-    const seedTokens = Math.ceil(estimatePathChars(path) / 4);
-    const room = Math.max(512, model.practicalContextTokens - seedTokens);
 
     const shouldGround = groundingArmed || plan.intent === 'web_search';
     if (shouldGround) {
@@ -347,20 +362,39 @@ export default function AssistantSession({
       memories: plan.memories,
       webBlock: contextBlock,
     });
+    const promptText = composePrompt({
+      question: text,
+      contextBlock: ctx.webBlock,
+      pinnedNotes: ctx.pinnedFacts,
+      summary: ctx.summary,
+      memories: ctx.memories,
+      attachment: pendingContext?.block,
+      searchFailed,
+    });
+
+    const webTrace: WebSearchTrace | null = shouldGround
+      ? {
+          provider: searchProviderId,
+          query: plan.rewritten,
+          resultsCount: citations?.length ?? 0,
+          stale: citationsStale,
+          latencyMs: 0,
+          error: searchFailed,
+        }
+      : null;
+
     return {
-      promptText: composePrompt({
-        question: text,
-        contextBlock: ctx.webBlock,
-        pinnedNotes: ctx.pinnedFacts,
-        summary: ctx.summary,
-        memories: ctx.memories,
-        attachment: pendingContext?.block,
-        searchFailed,
-      }),
+      promptText,
       citations,
       citationsStale,
       intent: plan.intent,
       rewritten: plan.rewritten,
+      planFacts: plan.facts,
+      planMemories: plan.memories,
+      summaryUsed: !!plan.summary,
+      webTrace,
+      ctx,
+      room,
     };
   };
 
@@ -398,34 +432,103 @@ export default function AssistantSession({
     setSending(true);
     setWaitingForFirstToken(true);
     let succeeded = false;
+    const startTime = Date.now();
     try {
-      const { promptText, citations, citationsStale, semanticReply, intent, rewritten } =
-        await preparePrompt(text);
+      const prep = await preparePrompt(text);
 
       const assistantId = addMessage(threadId, parentId, {
         role: 'assistant',
         content: '',
-        citations,
-        citationsStale,
+        citations: prep.citations,
+        citationsStale: prep.citationsStale,
       });
       setStreamingMessageId(assistantId);
       let finalText: string;
-      if (semanticReply !== undefined) {
+      if (prep.semanticReply !== undefined) {
         // Near-duplicate of a recent answer: reuse it with no model call.
-        finalText = cleanAssistantReply(semanticReply);
+        finalText = cleanAssistantReply(prep.semanticReply);
         setWaitingForFirstToken(false);
         updateMessageContent(threadId, assistantId, finalText);
       } else {
-        finalText = await streamInto(promptText, assistantId);
+        finalText = await streamInto(prep.promptText, assistantId);
       }
       succeeded = true;
       setPendingContext(null);
-      persistTurn(text, finalText, intent, rewritten);
+      persistTurn(text, finalText, prep.intent, prep.rewritten);
+
+      const durationMs = Date.now() - startTime;
+      const estTokens = Math.ceil(finalText.length / 4);
+      addTurnTrace({
+        id: assistantId,
+        threadId,
+        timestamp: startTime,
+        originalQuery: text,
+        rewrittenQuery: prep.rewritten ?? text,
+        intent: prep.intent ?? 'chat',
+        recalledFacts: prep.planFacts ?? [],
+        recalledMemories: prep.planMemories ?? [],
+        summaryUsed: prep.summaryUsed ?? false,
+        webSearch: prep.webTrace ?? null,
+        tokenBudget: {
+          maxTokens: prep.room ?? 4096,
+          systemTokens: estimatePathChars([]) / 4,
+          factsTokens: (prep.ctx?.pinnedFacts.length ?? 0) * 10,
+          summaryTokens: prep.ctx?.summary ? prep.ctx.summary.length / 4 : 0,
+          memoriesTokens: (prep.ctx?.memories.length ?? 0) * 15,
+          webTokens: prep.ctx?.webBlock ? prep.ctx.webBlock.length / 4 : 0,
+          totalPromptTokens: prep.ctx?.totalTokens ?? 0,
+          droppedSlots: prep.ctx?.dropped ?? [],
+        },
+        generation: {
+          durationMs,
+          tokensCount: estTokens,
+          tokensPerSec: durationMs > 0 ? (estTokens / durationMs) * 1000 : 0,
+          semanticCacheHit: prep.semanticReply !== undefined,
+        },
+        writeback: {
+          messageLogged: true,
+          factsLearned: [],
+          summaryRolled: false,
+        },
+        error: null,
+      });
+
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
-      addMessage(threadId, parentId, {
+      const errMsg = (e as Error).message;
+      const errId = addMessage(threadId, parentId, {
         role: 'assistant',
-        content: `Something went wrong: ${(e as Error).message}`,
+        content: `Something went wrong: ${errMsg}`,
+      });
+      addTurnTrace({
+        id: errId,
+        threadId,
+        timestamp: startTime,
+        originalQuery: text,
+        rewrittenQuery: text,
+        intent: 'chat',
+        recalledFacts: [],
+        recalledMemories: [],
+        summaryUsed: false,
+        webSearch: null,
+        tokenBudget: {
+          maxTokens: 4096,
+          systemTokens: 0,
+          factsTokens: 0,
+          summaryTokens: 0,
+          memoriesTokens: 0,
+          webTokens: 0,
+          totalPromptTokens: 0,
+          droppedSlots: [],
+        },
+        generation: {
+          durationMs: Date.now() - startTime,
+          tokensCount: 0,
+          tokensPerSec: 0,
+          semanticCacheHit: false,
+        },
+        writeback: { messageLogged: false, factsLearned: [], summaryRolled: false },
+        error: errMsg,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
@@ -682,6 +785,55 @@ export default function AssistantSession({
         onPress: () => handleRegenerate(node),
       });
     }
+    const trace = getTraceById(node.id);
+    if (trace || node.role === 'assistant') {
+      actions.push({
+        key: 'trace',
+        label: 'View execution trace',
+        icon: 'analytics-outline',
+        onPress: () =>
+          setViewTrace(
+            trace ?? {
+              id: node.id,
+              threadId,
+              timestamp: node.createdAt,
+              originalQuery: node.content,
+              rewrittenQuery: node.content,
+              intent: 'chat',
+              recalledFacts: [],
+              recalledMemories: [],
+              summaryUsed: false,
+              webSearch: node.citations?.length
+                ? {
+                    provider: searchProviderId,
+                    query: node.content,
+                    resultsCount: node.citations.length,
+                    stale: !!node.citationsStale,
+                    latencyMs: 0,
+                  }
+                : null,
+              tokenBudget: {
+                maxTokens: 4096,
+                systemTokens: 0,
+                factsTokens: 0,
+                summaryTokens: 0,
+                memoriesTokens: 0,
+                webTokens: 0,
+                totalPromptTokens: 0,
+                droppedSlots: [],
+              },
+              generation: {
+                durationMs: 0,
+                tokensCount: Math.ceil(node.content.length / 4),
+                tokensPerSec: 0,
+                semanticCacheHit: false,
+              },
+              writeback: { messageLogged: true, factsLearned: [], summaryRolled: false },
+              error: null,
+            }
+          ),
+      });
+    }
     actions.push({
       key: 'delete',
       label: 'Delete from here',
@@ -863,6 +1015,7 @@ export default function AssistantSession({
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
       />
+      <TraceSheet visible={!!viewTrace} trace={viewTrace} onClose={() => setViewTrace(null)} />
     </>
   );
 }

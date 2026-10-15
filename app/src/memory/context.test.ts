@@ -83,6 +83,20 @@ describe('buildContext', () => {
     expect(out.totalTokens).toBeLessThanOrEqual(1448);
   });
 
+  it('caps pinned facts to system slot up front to preserve web and memory slots', () => {
+    const out = buildContext({
+      contextTokens: 4096,
+      systemPrompt: 'Be helpful.',
+      pinnedFacts: [big(300), big(300), big(300)], // total 900 tokens > factsCap (~497)
+      recentTurns: [turn('hello')],
+      webBlock: 'web search content',
+      memories: ['remember tea'],
+    });
+    expect(out.pinnedFacts.length).toBeLessThan(3);
+    expect(out.webBlock).toBe('web search content');
+    expect(out.memories).toEqual(['remember tea']);
+  });
+
   it('estimates total tokens honestly', () => {
     const out = buildContext({
       contextTokens: 4096,

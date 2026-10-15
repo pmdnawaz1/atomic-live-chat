@@ -58,7 +58,12 @@ describe('backup round trip', () => {
   });
 
   it('single-chat backups carry no account settings', () => {
-    const b = buildBackup({ kind: 'chat', threads: [thread('a', 1)], memory: ['x'], settings: { appearance: 'dark' } });
+    const b = buildBackup({
+      kind: 'chat',
+      threads: [thread('a', 1)],
+      memory: ['x'],
+      settings: { appearance: 'dark' },
+    });
     expect(b.memory).toEqual([]);
     expect(b.settings).toEqual({});
   });
@@ -108,7 +113,11 @@ describe('mergeBackupThreads', () => {
 
 describe('backupFileName', () => {
   it('names full and single-chat backups', () => {
-    expect(backupFileName('all', undefined, Date.UTC(2026, 9, 7))).toBe('smart-ai-backup-2026-10-07.json');
-    expect(backupFileName('chat', 'Trip plan: Goa & Hampi!')).toBe('smart-ai-chat-trip-plan-goa-hampi.json');
+    expect(backupFileName('all', undefined, Date.UTC(2026, 9, 7))).toBe(
+      'smart-ai-backup-2026-10-07.json'
+    );
+    expect(backupFileName('chat', 'Trip plan: Goa & Hampi!')).toBe(
+      'smart-ai-chat-trip-plan-goa-hampi.json'
+    );
   });
 });

@@ -115,7 +115,8 @@ export default function ChatScreen() {
     );
   }
 
-  const syncProblem = isSignedIn && (syncStatus === 'error' || syncStatus === 'offline') && !offline;
+  const syncProblem =
+    isSignedIn && (syncStatus === 'error' || syncStatus === 'offline') && !offline;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: theme.bg }]} edges={['top']}>

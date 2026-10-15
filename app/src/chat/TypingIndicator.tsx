@@ -16,13 +16,7 @@ import { Icon, type IconName } from '../ui/Icon';
  * line ("Searching the web…") so a slow search or long prompt prefill on a
  * small phone model never looks like a frozen screen.
  */
-export default function TypingIndicator({
-  label,
-  icon,
-}: {
-  label?: string;
-  icon?: IconName;
-}) {
+export default function TypingIndicator({ label, icon }: { label?: string; icon?: IconName }) {
   const theme = useTheme();
   const scale = useSharedValue(1);
 

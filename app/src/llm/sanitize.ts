@@ -14,7 +14,8 @@ export function sanitizeModelText(text: string): string {
 }
 
 /** "Sure! " / "Certainly, " style openers small models add despite instructions. */
-const FILLER_OPENER = /^(sure|certainly|of course|absolutely|great question|good question)\s*[!,.]\s*/i;
+const FILLER_OPENER =
+  /^(sure|certainly|of course|absolutely|great question|good question)\s*[!,.]\s*/i;
 
 /** "Hello! …" in front of a real answer (kept when the whole reply is a greeting). */
 const GREETING_OPENER = /^(hello|hi|hey)( there)?\s*[!,.]\s*/i;
@@ -51,9 +52,7 @@ function dropMetaSentences(line: string): string {
 export function cleanAssistantReply(text: string): string {
   let out = sanitizeModelText(text);
   if (!out) return out;
-  const opener =
-    out.match(FILLER_OPENER) ??
-    (out.length > 120 ? out.match(GREETING_OPENER) : null);
+  const opener = out.match(FILLER_OPENER) ?? (out.length > 120 ? out.match(GREETING_OPENER) : null);
   if (opener && out.length > opener[0].length) {
     out = out.slice(opener[0].length);
     out = out.charAt(0).toUpperCase() + out.slice(1);
