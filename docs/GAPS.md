@@ -4,6 +4,8 @@ A running honest ledger against every ask in this conversation, not just the
 happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 ❓ Open question (never resolved either way).
 
+> **Note on Academic & Production SOTA Comparison:** For a detailed architectural gap analysis comparing our codebase against ChatGPT, Claude, Apple Intelligence, and peer-reviewed arXiv research (MemGPT, MobileLLM, LLM in a Flash, Prompt Cache, LightRAG/HippoRAG), see [docs/GAP_ANALYSIS_ARXIV.md](GAP_ANALYSIS_ARXIV.md).
+
 ---
 
 ## 1. The original ask: RN app like Atomic Chat + in-app browser + small on-device LLMs

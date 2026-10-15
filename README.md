@@ -10,7 +10,7 @@ for the full architecture and rationale.
 |---|---|
 | `app/` | Expo React Native app (see `app/README.md`). Usable fully offline and signed out. |
 | `server/` | Own-server backend: **accounts and sync only** (see `server/README.md` + `server/API_CONTRACT.md`). No inference, no search traffic, no API keys. |
-| `docs/` | `TRACKING.md` (live backlog), `GAPS.md` (audit ledger), `PHASE2_PLAN.md`, `APP_STORE_CHECKLIST.md`, `plans/` (approved designs). |
+| `docs/` | `TRACKING.md` (live backlog), `GAPS.md` (audit ledger), `GAP_ANALYSIS_ARXIV.md` (academic SOTA vs ChatGPT/Claude gap analysis), `PHASE2_PLAN.md`, `APP_STORE_CHECKLIST.md`, `plans/` (approved designs). |
 | `PLAN.md` | Project plan: architecture, model catalog, milestones. |
 
 ## Verification
