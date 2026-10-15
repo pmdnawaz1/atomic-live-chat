@@ -7,7 +7,7 @@ import {
   needsLiveGrounding,
 } from './grounding';
 import { parseBingHtml } from './bing';
-import { duckDuckGoProvider } from './duckduckgo';
+import { duckDuckGoProvider, parseDuckDuckGoHtml } from './duckduckgo';
 import { stripInvisible } from './readability';
 import { MemoryDb } from '../memory/store';
 import { openTestDriver } from '../memory/__testutil__/betterSqlite3Driver';
@@ -94,6 +94,28 @@ describe('parseBingHtml', () => {
         snippet: 'The 256GB iPhone 17 is priced at Rs 82,900.',
       },
     ]);
+  });
+});
+
+describe('parseDuckDuckGoHtml', () => {
+  it('parses titles and snippets closed by non-anchor tags without over-matching', () => {
+    const html =
+      '<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage1">Title 1</a>' +
+      '<td class="result__snippet">Snippet 1 details</td></div>' +
+      '<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage2">Title 2</a>' +
+      '<div class="result__snippet">Snippet 2 details</div></div>';
+    const results = parseDuckDuckGoHtml(html);
+    expect(results).toHaveLength(2);
+    expect(results[0]).toEqual({
+      title: 'Title 1',
+      url: 'https://example.com/page1',
+      snippet: 'Snippet 1 details',
+    });
+    expect(results[1]).toEqual({
+      title: 'Title 2',
+      url: 'https://example.com/page2',
+      snippet: 'Snippet 2 details',
+    });
   });
 });
 
