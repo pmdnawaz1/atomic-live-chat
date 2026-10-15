@@ -69,7 +69,7 @@ describe('meta sentences', () => {
 describe('greeting openers', () => {
   it('strips "Hello!" in front of a real answer', () => {
     const answer =
-      "Hello! The latest race was won by **Max Verstappen** at the Bahrain GP in Malaysia [5], after a long rain delay at the start.";
+      'Hello! The latest race was won by **Max Verstappen** at the Bahrain GP in Malaysia [5], after a long rain delay at the start.';
     expect(cleanAssistantReply(answer)).toBe(
       'The latest race was won by **Max Verstappen** at the Bahrain GP in Malaysia [5], after a long rain delay at the start.'
     );

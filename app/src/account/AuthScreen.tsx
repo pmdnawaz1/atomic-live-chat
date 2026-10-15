@@ -242,7 +242,11 @@ export default function AuthScreen({ syncSubtitle }: { syncSubtitle?: string }) 
   if (userId) {
     return (
       <View>
-        <ListRow icon="person-circle-outline" title={email ?? 'Signed in'} subtitle={syncSubtitle} />
+        <ListRow
+          icon="person-circle-outline"
+          title={email ?? 'Signed in'}
+          subtitle={syncSubtitle}
+        />
         <Separator />
         <ListRow
           icon="key-outline"

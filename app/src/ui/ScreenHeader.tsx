@@ -5,23 +5,12 @@ import { IconButton } from './Icon';
 import { useTheme } from '../theme';
 
 /** Header for screens pushed from the sidebar: back chevron + centered title. */
-export default function ScreenHeader({
-  title,
-  right,
-}: {
-  title: string;
-  right?: React.ReactNode;
-}) {
+export default function ScreenHeader({ title, right }: { title: string; right?: React.ReactNode }) {
   const theme = useTheme();
   const navigation = useNavigation();
   return (
     <View style={styles.header}>
-      <IconButton
-        name="chevron-back"
-        size={24}
-        label="Back"
-        onPress={() => navigation.goBack()}
-      />
+      <IconButton name="chevron-back" size={24} label="Back" onPress={() => navigation.goBack()} />
       <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
         {title}
       </Text>

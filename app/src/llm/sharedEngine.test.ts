@@ -117,9 +117,7 @@ describe('sharedEngine', () => {
       { role: 'user', content: 'old question' },
       { role: 'assistant', content: 'old answer' },
     ]);
-    expect(mockCreated[0]!.prefilled).toEqual([
-      'system:S|user:old question|assistant:old answer|',
-    ]);
+    expect(mockCreated[0]!.prefilled).toEqual(['system:S|user:old question|assistant:old answer|']);
     // Same conversation again: nothing re-prefilled.
     await eng.switchConversation('lfm', 'a', []);
     expect(mockCreated[0]!.prefilled).toHaveLength(1);
@@ -129,7 +127,13 @@ describe('sharedEngine', () => {
     await eng.acquireEngine(model('lfm'));
     await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
     const tokens: string[] = [];
-    const reply = await eng.sendTurn('lfm', 'a', () => [], 'hi', (t) => tokens.push(t));
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      (t) => tokens.push(t)
+    );
     expect(reply).toBe('ok');
     expect(tokens).toEqual(['ok']); // eos filtered out
     expect(mockCreated[0]!.prefilled.slice(-2)).toEqual(['user:hi|', 'assistant:ok|']);
@@ -157,9 +161,23 @@ describe('sharedEngine', () => {
     await eng.acquireEngine(model('lfm'));
     await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
     mockCreated[0]!.failNext = true;
-    await expect(eng.sendTurn('lfm', 'a', () => [], 'q1', () => undefined)).rejects.toThrow('boom');
+    await expect(
+      eng.sendTurn(
+        'lfm',
+        'a',
+        () => [],
+        'q1',
+        () => undefined
+      )
+    ).rejects.toThrow('boom');
     mockCreated[0]!.prefilled = [];
-    await eng.sendTurn('lfm', 'a', () => [], 'q2', () => undefined);
+    await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'q2',
+      () => undefined
+    );
     // q1 never made it into history: only q2's turn is prefilled next.
     expect(mockCreated[0]!.prefilled[0]).toBe('user:q2|');
   });
@@ -176,7 +194,13 @@ describe('sharedEngine', () => {
     ]);
     const runner = mockCreated[0]!;
     runner.prefilled = [];
-    await eng.sendTurn('lfm', 'a', () => [], 'third', () => undefined);
+    await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'third',
+      () => undefined
+    );
     const reprimed = runner.prefilled[0]!;
     expect(reprimed.startsWith('system:S|')).toBe(true);
     expect(reprimed).not.toContain('first');

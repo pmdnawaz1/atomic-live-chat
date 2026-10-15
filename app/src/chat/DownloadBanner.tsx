@@ -33,7 +33,13 @@ export default function DownloadBanner({
     <View style={[styles.container, { backgroundColor: theme.bgInput }]}>
       <View style={styles.row}>
         <Icon
-          name={isError ? 'alert-circle-outline' : indeterminate ? 'hardware-chip-outline' : 'cloud-download-outline'}
+          name={
+            isError
+              ? 'alert-circle-outline'
+              : indeterminate
+                ? 'hardware-chip-outline'
+                : 'cloud-download-outline'
+          }
           size={16}
           color={isError ? theme.danger : theme.textMuted}
         />

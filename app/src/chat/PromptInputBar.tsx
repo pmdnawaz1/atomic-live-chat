@@ -2,7 +2,12 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../theme';
 import { Icon } from '../ui/Icon';
 import { useKeyboardVisible } from '../ui/useKeyboard';
@@ -128,7 +133,12 @@ export default function PromptInputBar({
     onChangeText(v);
   };
 
-  const chips: { key: string; icon: 'document-text-outline' | 'clipboard-outline'; label: string; onRemove: () => void }[] = [];
+  const chips: {
+    key: string;
+    icon: 'document-text-outline' | 'clipboard-outline';
+    label: string;
+    onRemove: () => void;
+  }[] = [];
   if (attachmentLabel && onRemoveAttachment) {
     chips.push({
       key: 'attachment',
@@ -156,11 +166,19 @@ export default function PromptInputBar({
     <View
       style={[
         styles.wrap,
-        { backgroundColor: theme.bg, paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8) },
+        {
+          backgroundColor: theme.bg,
+          paddingBottom: keyboardVisible ? 8 : Math.max(insets.bottom, 8),
+        },
       ]}
     >
       {slashMatches.length > 0 && (
-        <View style={[styles.slashMenu, { backgroundColor: theme.bgElevated, borderColor: theme.border }]}>
+        <View
+          style={[
+            styles.slashMenu,
+            { backgroundColor: theme.bgElevated, borderColor: theme.border },
+          ]}
+        >
           {slashMatches.map(([cmd, { label }]) => (
             <Pressable
               key={cmd}
@@ -168,7 +186,10 @@ export default function PromptInputBar({
                 Haptics.selectionAsync();
                 handleChange(`${cmd} `);
               }}
-              style={({ pressed }) => [styles.slashRow, pressed && { backgroundColor: theme.bgPressed }]}
+              style={({ pressed }) => [
+                styles.slashRow,
+                pressed && { backgroundColor: theme.bgPressed },
+              ]}
               accessibilityRole="button"
               accessibilityLabel={`${label} command`}
             >
@@ -178,7 +199,9 @@ export default function PromptInputBar({
           ))}
         </View>
       )}
-      <View style={[styles.composer, { backgroundColor: theme.bgInput, borderColor: theme.border }]}>
+      <View
+        style={[styles.composer, { backgroundColor: theme.bgInput, borderColor: theme.border }]}
+      >
         {chips.map((chip) => (
           <View key={chip.key} style={[styles.chip, { backgroundColor: theme.bgPressed }]}>
             <Icon name={chip.icon} size={16} color={theme.textMuted} />
@@ -251,7 +274,10 @@ export default function PromptInputBar({
               color={groundingOn ? theme.highlight : theme.textMuted}
             />
             <Text
-              style={[styles.searchText, { color: groundingOn ? theme.highlight : theme.textMuted }]}
+              style={[
+                styles.searchText,
+                { color: groundingOn ? theme.highlight : theme.textMuted },
+              ]}
             >
               Search
             </Text>
