@@ -21,7 +21,9 @@ interface SessionBody {
   refreshExpiresAt: string;
 }
 
-async function withApp(fn: (app: FastifyInstance) => Promise<void>): Promise<void> {
+async function withApp(
+  fn: (app: FastifyInstance) => Promise<void>,
+): Promise<void> {
   const app = await buildApp(cfg, { store: new MemoryAuthStore() });
   try {
     await fn(app);
@@ -30,7 +32,10 @@ async function withApp(fn: (app: FastifyInstance) => Promise<void>): Promise<voi
   }
 }
 
-function expectEnvelope(res: { statusCode: number; json(): unknown }, code: string): void {
+function expectEnvelope(
+  res: { statusCode: number; json(): unknown },
+  code: string,
+): void {
   expect(res.statusCode).toBeGreaterThanOrEqual(400);
   const body = res.json() as { error?: { code?: unknown } };
   expect(body.error?.code).toBe(code);
@@ -217,7 +222,9 @@ describe("auth + account deletion cycle", () => {
       const unknown = await app.inject({
         method: "POST",
         url: "/v1/auth/refresh",
-        payload: { refreshToken: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" },
+        payload: {
+          refreshToken: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        },
       });
       expectEnvelope(unknown, "INVALID_REFRESH");
     });
@@ -290,7 +297,10 @@ describe("change password", () => {
         method: "POST",
         url: "/v1/auth/password",
         headers: auth,
-        payload: { currentPassword: "not-the-password", newPassword: "brand-new-pass-12" },
+        payload: {
+          currentPassword: "not-the-password",
+          newPassword: "brand-new-pass-12",
+        },
       });
       expect(wrong.statusCode).toBe(403);
       expectEnvelope(wrong, "INVALID_CREDENTIALS");
@@ -307,7 +317,10 @@ describe("change password", () => {
         method: "POST",
         url: "/v1/auth/password",
         headers: auth,
-        payload: { currentPassword: password, newPassword: "brand-new-pass-12" },
+        payload: {
+          currentPassword: password,
+          newPassword: "brand-new-pass-12",
+        },
       });
       expect(ok.statusCode).toBe(200);
       const fresh = ok.json() as SessionBody;

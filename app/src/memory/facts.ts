@@ -1,8 +1,7 @@
 /**
  * Durable fact extraction ("Facts" tier): stable key-value items pulled from
- * user turns — "reply language: Hindi" — upserted so facts never pile up.
- * Rules only; anything the patterns miss still lands in semantic chunks,
- * which is the right tier for one-off remarks ("Remember: I like tea").
+ * user turns or autonomous model directives — "reply language: Hindi" —
+ * upserted so facts never pile up (MemGPT arXiv:2310.08560).
  */
 
 import { MemoryDb } from './store';
@@ -30,9 +29,7 @@ function capitalize(word: string): string {
 }
 
 /**
- * Extracts durable facts from one user turn. First match wins per key;
- * questions ("What is my dog's name?") never match — the patterns need a
- * statement shape ("my X is Y").
+ * Extracts durable facts from text via rules.
  */
 export function extractFacts(text: string): ExtractedFact[] {
   const facts: ExtractedFact[] = [];
@@ -58,14 +55,74 @@ export function extractFacts(text: string): ExtractedFact[] {
   return facts;
 }
 
-/** Extracts from a user turn and upserts into the facts table. Returns what was learned. */
+/**
+ * MemGPT-style autonomous memory editing triggers: parses and executes
+ * [MEMORY_UPDATE: key = value] and [MEMORY_DELETE: key] or core_memory_* commands.
+ */
+export function processAutonomousMemoryCommands(
+  db: MemoryDb,
+  text: string,
+  sourceMsg: number | null = null,
+  now?: number
+): ExtractedFact[] {
+  const learned: ExtractedFact[] = [];
+
+  const updateMatches = text.matchAll(
+    /\[(?:MEMORY_UPDATE|extract_user_fact):\s*([^=:]+)\s*[:=]\s*([^\]]+)\]/gi
+  );
+  for (const match of updateMatches) {
+    if (match[1] && match[2]) {
+      const key = clean(match[1], MAX_KEY).toLowerCase();
+      const value = clean(match[2], MAX_VALUE);
+      if (key && value) {
+        db.upsertFact(key, value, sourceMsg, now);
+        learned.push({ key, value });
+      }
+    }
+  }
+
+  const coreAppendMatches = text.matchAll(
+    /core_memory_append\s*\(\s*["']?([^,"']+)["']?\s*,\s*["']?([^)"']+)["']?\s*\)/gi
+  );
+  for (const match of coreAppendMatches) {
+    if (match[1] && match[2]) {
+      const key = clean(match[1], MAX_KEY).toLowerCase();
+      const value = clean(match[2], MAX_VALUE);
+      if (key && value) {
+        db.upsertFact(key, value, sourceMsg, now);
+        learned.push({ key, value });
+      }
+    }
+  }
+
+  const deleteMatches = text.matchAll(/\[(?:MEMORY_DELETE|delete_invalid_fact):\s*([^\]]+)\]/gi);
+  for (const match of deleteMatches) {
+    if (match[1]) {
+      const key = clean(match[1], MAX_KEY).toLowerCase();
+      if (key) db.deleteFact(key);
+    }
+  }
+
+  const coreDeleteMatches = text.matchAll(/core_memory_delete\s*\(\s*["']?([^)"']+)["']?\s*\)/gi);
+  for (const match of coreDeleteMatches) {
+    if (match[1]) {
+      const key = clean(match[1], MAX_KEY).toLowerCase();
+      if (key) db.deleteFact(key);
+    }
+  }
+
+  return learned;
+}
+
+/** Extracts from turn text and upserts into the facts table. Returns what was learned. */
 export function learnFacts(
   db: MemoryDb,
   text: string,
   sourceMsg: number | null = null,
   now?: number
 ): ExtractedFact[] {
-  const facts = extractFacts(text);
-  for (const f of facts) db.upsertFact(f.key, f.value, sourceMsg, now);
-  return facts;
+  const ruleFacts = extractFacts(text);
+  for (const f of ruleFacts) db.upsertFact(f.key, f.value, sourceMsg, now);
+  const autoFacts = processAutonomousMemoryCommands(db, text, sourceMsg, now);
+  return [...ruleFacts, ...autoFacts];
 }

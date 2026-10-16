@@ -27,7 +27,7 @@ happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 |---|---|---|
 | Use the components from that site directly | ⬜ | **Structurally impossible as asked** — that registry is React web + Tailwind + shadcn CLI (Vercel AI Elements), not portable into React Native. Flagged clearly at the time rather than silently ignored. |
 | Match the *pattern* (Conversation/Message/PromptInput/Response) natively | ✅ | Rebuilt natively with Reanimated: animated message entry, streaming cursor, animated send button, markdown rendering. |
-| Canvas/Artifact-style side panel (the other thing that ecosystem is known for) | ⬜ | Never attempted — listed in PHASE2_PLAN.md §3 as an explicit P2 stretch item, not started. |
+| Canvas/Artifact-style side panel (the other thing that ecosystem is known for) | ✅ | CanvasSheet.tsx built with Code vs Preview tabs and interactive WebView snippet rendering for HTML/SVG. |
 
 ---
 
@@ -42,7 +42,7 @@ happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 | Markdown + code blocks | ✅ | Rendered with copyable, language-labeled code blocks. |
 | Haptics | ✅ | On sends, selections, message actions. |
 | Dark mode | ✅ | Full theming across every screen, not just chat. |
-| Multi-tab browser | ⬜ | Still single-tab (see §1). |
+| Multi-tab browser | ✅ | Tab manager + instant "Send Tab to Chat Context" action across top bar and tab list sheets. |
 | Attachments (image/file upload) | ⬜ | No attach button anywhere — and honestly, none of the 3 catalog models are vision-capable, so this would need a model-catalog change first, not just UI. |
 | Voice input | ⬜ | Never attempted — would pull in another native module; flagged in PHASE2_PLAN.md as add-later, not started. |
 | Onboarding / first-run flow | ⬜ | None. First launch drops straight into an empty chat with no explanation of what's happening (e.g. the first model download) beyond the in-chat progress banner. |

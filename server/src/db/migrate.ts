@@ -30,7 +30,9 @@ export async function migrate(pool: Pool, dir: string): Promise<string[]> {
     await pool.query("BEGIN");
     try {
       await pool.query(sql);
-      await pool.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
+      await pool.query("INSERT INTO schema_migrations (version) VALUES ($1)", [
+        version,
+      ]);
       await pool.query("COMMIT");
     } catch (err) {
       await pool.query("ROLLBACK");
@@ -49,7 +51,9 @@ async function main(): Promise<void> {
   const pool = new Pool({ connectionString: databaseUrl });
   try {
     const applied = await migrate(pool, migrationsDir());
-    console.log(`migrations applied: ${applied.length === 0 ? "none" : applied.join(", ")}`);
+    console.log(
+      `migrations applied: ${applied.length === 0 ? "none" : applied.join(", ")}`,
+    );
   } finally {
     await pool.end();
   }

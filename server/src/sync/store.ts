@@ -59,7 +59,11 @@ export interface SyncStore {
     updatedAtMs: number,
     deletedAtMs: number | null,
   ): Promise<PutResult<ThreadRow>>;
-  listThreads(userId: string, sinceMs: number | null, nowMs: number): Promise<ThreadRow[]>;
+  listThreads(
+    userId: string,
+    sinceMs: number | null,
+    nowMs: number,
+  ): Promise<ThreadRow[]>;
   putMemory(
     userId: string,
     id: string,
@@ -68,7 +72,11 @@ export interface SyncStore {
     updatedAtMs: number,
     deletedAtMs: number | null,
   ): Promise<PutResult<MemoryRow>>;
-  listMemory(userId: string, sinceMs: number | null, nowMs: number): Promise<MemoryRow[]>;
+  listMemory(
+    userId: string,
+    sinceMs: number | null,
+    nowMs: number,
+  ): Promise<MemoryRow[]>;
 }
 
 export interface ShareStore {
@@ -376,7 +384,8 @@ export class PgSyncStore implements SyncStore {
     if (existing !== null && existing.updatedAtMs > updatedAtMs) {
       return { applied: false, row: existing };
     }
-    const deletedParam = deletedAtMs === null ? null : new Date(deletedAtMs).toISOString();
+    const deletedParam =
+      deletedAtMs === null ? null : new Date(deletedAtMs).toISOString();
     const res = await this.pool.query<ThreadDbRow>(
       `INSERT INTO threads (user_id, id, payload, updated_at, deleted_at)
        VALUES ($1, $2, $3, to_timestamp($4 / 1000.0),
@@ -408,7 +417,10 @@ export class PgSyncStore implements SyncStore {
     sinceMs: number | null,
     _nowMs: number,
   ): Promise<ThreadRow[]> {
-    const since = sinceMs === null ? new Date(0).toISOString() : new Date(sinceMs).toISOString();
+    const since =
+      sinceMs === null
+        ? new Date(0).toISOString()
+        : new Date(sinceMs).toISOString();
     const res = await this.pool.query<ThreadDbRow>(
       `SELECT id, payload, updated_at, deleted_at FROM threads
        WHERE user_id = $1
@@ -452,7 +464,8 @@ export class PgSyncStore implements SyncStore {
         },
       };
     }
-    const deletedParam = deletedAtMs === null ? null : new Date(deletedAtMs).toISOString();
+    const deletedParam =
+      deletedAtMs === null ? null : new Date(deletedAtMs).toISOString();
     const res = await this.pool.query<MemoryDbRow>(
       `INSERT INTO memory_notes (id, user_id, content, pinned, updated_at, deleted_at)
        VALUES ($1, $2, $3, $4, to_timestamp($5 / 1000.0),
@@ -486,7 +499,10 @@ export class PgSyncStore implements SyncStore {
     sinceMs: number | null,
     _nowMs: number,
   ): Promise<MemoryRow[]> {
-    const since = sinceMs === null ? new Date(0).toISOString() : new Date(sinceMs).toISOString();
+    const since =
+      sinceMs === null
+        ? new Date(0).toISOString()
+        : new Date(sinceMs).toISOString();
     const res = await this.pool.query<MemoryDbRow>(
       `SELECT id, content, pinned, updated_at, deleted_at FROM memory_notes
        WHERE user_id = $1

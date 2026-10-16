@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -30,6 +30,8 @@ import type { ChatThread } from '../types';
 export default function ChatScreen() {
   const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, 'Chat'>>();
+  const initialPendingContext = route.params?.pendingContext;
   const activePersonaId = useSettingsStore((s) => s.activePersonaId);
   const activeModelId = useSettingsStore((s) => s.activeModelId);
   const searchProviderId = useSettingsStore((s) => s.searchProviderId);
@@ -180,6 +182,7 @@ export default function ChatScreen() {
           apiKey={apiKeys[searchProviderId]}
           offline={offline}
           compactNonce={compactNonce}
+          initialPendingContext={initialPendingContext}
           onCompactDone={() => setCompacting(false)}
         />
       </KeyboardAvoidingView>

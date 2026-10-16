@@ -27,11 +27,15 @@ async function tsFiles(dir: string): Promise<string[]> {
 
 describe("no apiKeys server-side", () => {
   it("no migration schema mentions api keys", async () => {
-    const files = (await readdir(migrationsDir)).filter((f) => f.endsWith(".sql"));
+    const files = (await readdir(migrationsDir)).filter((f) =>
+      f.endsWith(".sql"),
+    );
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const sql = await readFile(path.join(migrationsDir, file), "utf8");
-      expect(sql, `migration ${file} must not reference api keys`).not.toMatch(FORBIDDEN);
+      expect(sql, `migration ${file} must not reference api keys`).not.toMatch(
+        FORBIDDEN,
+      );
     }
   });
 

@@ -10,7 +10,9 @@ export interface AppConfig {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const jwtSecret = env["JWT_SECRET"] ?? "";
   if (jwtSecret.length < 32) {
-    throw new Error("JWT_SECRET must be set to a string of at least 32 characters");
+    throw new Error(
+      "JWT_SECRET must be set to a string of at least 32 characters",
+    );
   }
   return {
     port: Number(env["PORT"] ?? 3000),

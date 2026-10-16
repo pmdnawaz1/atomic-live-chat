@@ -44,7 +44,8 @@ function resolveRedirectUrl(href: string): string {
  */
 export function parseDuckDuckGoHtml(html: string): SearchResult[] {
   // First, try extracting results block by block to ensure title, URL, and snippet match up.
-  const blockRe = /<(?:div|tr|li|article)[^>]*class="[^"]*(?:result|links_main|web-result)[^"]*"[\s\S]*?<\/(?:div|tr|li|article)>/gi;
+  const blockRe =
+    /<(?:div|tr|li|article)[^>]*class="[^"]*(?:result|links_main|web-result)[^"]*"[\s\S]*?<\/(?:div|tr|li|article)>/gi;
   const blockTitles: SearchResult[] = [];
 
   let blockMatch: RegExpExecArray | null;
