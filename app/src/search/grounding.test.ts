@@ -117,6 +117,29 @@ describe('parseDuckDuckGoHtml', () => {
       snippet: 'Snippet 2 details',
     });
   });
+
+  it('parses result blocks correctly even when snippets are missing or inside web-result containers', () => {
+    const html =
+      '<div class="web-result">' +
+      '<a class="result__a" href="https://example.com/block1">Block Title 1</a>' +
+      '<p class="result__snippet">Block Snippet 1</p>' +
+      '</div>' +
+      '<div class="web-result">' +
+      '<a class="result__a" href="https://example.com/block2">Block Title 2</a>' +
+      '</div>';
+    const results = parseDuckDuckGoHtml(html);
+    expect(results).toHaveLength(2);
+    expect(results[0]).toEqual({
+      title: 'Block Title 1',
+      url: 'https://example.com/block1',
+      snippet: 'Block Snippet 1',
+    });
+    expect(results[1]).toEqual({
+      title: 'Block Title 2',
+      url: 'https://example.com/block2',
+      snippet: '',
+    });
+  });
 });
 
 describe('isSmallTalk', () => {
@@ -317,5 +340,21 @@ describe('buildGroundingContext with memory deps', () => {
     expect(hybrid.contextBlock).toContain('330 metres');
     expect(hybrid.results).toHaveLength(2);
     db.close();
+  });
+
+  it('handles provider search errors gracefully without throwing', async () => {
+    duckDuckGoProvider.search = async () => {
+      throw new Error('API key invalid or rate limited');
+    };
+    const res = await buildGroundingContext(
+      'How tall is Everest?',
+      'duckduckgo',
+      undefined,
+      1,
+      2000
+    );
+    expect(res.results).toEqual([]);
+    expect(res.contextBlock).toBe('');
+    expect(res.error).toBe('API key invalid or rate limited');
   });
 });

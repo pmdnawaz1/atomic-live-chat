@@ -5,10 +5,20 @@ import { ChatThread, MessageNode } from '../types';
  * word boundary instead of mid-word/mid-emoji, with an ellipsis when trimmed.
  */
 export function makeTitle(content: string): string {
-  const firstLine = content.split('\n')[0]!.trim().replace(/\s+/g, ' ');
-  if (!firstLine) return 'New chat';
-  if (firstLine.length <= 42) return firstLine;
-  const cut = firstLine.slice(0, 42);
+  // Clean markdown prefixes, slash commands, or leading quotes/punctuation
+  const cleaned = content
+    .replace(/^[\s#>\/\\`"'-]+/, '')
+    .split('\n')[0]!
+    .trim()
+    .replace(/\s+/g, ' ');
+
+  if (!cleaned) return 'New chat';
+
+  // Capitalize first letter if lowercase
+  const formatted = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+
+  if (formatted.length <= 42) return formatted;
+  const cut = formatted.slice(0, 42);
   const lastSpace = cut.lastIndexOf(' ');
   return `${(lastSpace > 20 ? cut.slice(0, lastSpace) : cut).trimEnd()}…`;
 }

@@ -343,7 +343,7 @@ export default function AssistantSession({
           citationsStale = grounding.stale;
           contextBlock = grounding.contextBlock;
         } else {
-          searchFailed = 'no results';
+          searchFailed = grounding.error || 'no results';
         }
       } catch (e) {
         searchFailed = (e as Error).message;
