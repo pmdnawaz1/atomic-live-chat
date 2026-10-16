@@ -22,6 +22,7 @@ import {
 import { SqlDriver, firstRow, toBytes } from './driver';
 import { bytesToFloats, cosineSim, floatsToBytes, rrfFuse } from './vectors';
 import { queryTerms } from '../search/passages';
+import { hashText, normalizeQuery } from './hash';
 
 export interface MsgRow {
   id: number;
@@ -72,6 +73,59 @@ export interface SemanticHit {
   similarity: number;
 }
 
+export interface EntityRow {
+  id: number;
+  name: string;
+  name_hash: string;
+  entity_type: string;
+  embedding: Uint8Array | null;
+  ts: number;
+}
+
+export interface TripletRow {
+  id: number;
+  subject_id: number;
+  predicate: string;
+  object_id: number;
+  source_msg_id: number | null;
+  ts: number;
+}
+
+export interface TripletDetail {
+  id: number;
+  subject: string;
+  predicate: string;
+  object: string;
+  sourceMsgId: number | null;
+}
+
+export interface EntityParagraphRow {
+  entity_id: number;
+  chunk_id: number;
+  provenance_score: number;
+}
+
+export interface EntityClusterRow {
+  id: number;
+  name: string;
+  centroid_vec: Uint8Array | null;
+  summary_text: string | null;
+  ts: number;
+}
+
+export interface GraphNeighborhood {
+  entities: EntityRow[];
+  triplets: TripletDetail[];
+  chunks: RecalledChunk[];
+}
+
+export interface GraphStats {
+  entities: number;
+  triplets: number;
+  entityParagraphs: number;
+  entityClusters: number;
+}
+
 export interface MemoryStats {
   messages: number;
   chunks: number;
@@ -79,6 +133,7 @@ export interface MemoryStats {
   searchCache: number;
   embedCache: number;
   semanticCache: number;
+  graphStats?: GraphStats;
 }
 
 // Named single-identifier row types: babel-preset-expo misparses inline
@@ -473,6 +528,222 @@ export class MemoryDb {
   }
 
   /** Row counts for the memory screen. */
+
+  // ---- MRGraph (Native Graph RAG) ----
+
+  upsertEntity(name: string, entityType = 'entity', vec?: Float32Array, ts?: number): number {
+    const norm = normalizeQuery(name);
+    const nameHash = hashText(norm);
+    const now = ts ?? Date.now();
+    const existing = firstRow<IdRow>(
+      this.driver.all<IdRow>(`SELECT id FROM entities WHERE name_hash = ?`, [nameHash])
+    );
+    const blob = vec ? floatsToBytes(vec) : null;
+    if (existing) {
+      if (blob) {
+        this.driver.run(`UPDATE entities SET entity_type = ?, embedding = ?, ts = ? WHERE id = ?`, [
+          entityType,
+          blob,
+          now,
+          existing.id,
+        ]);
+      } else {
+        this.driver.run(`UPDATE entities SET entity_type = ?, ts = ? WHERE id = ?`, [
+          entityType,
+          now,
+          existing.id,
+        ]);
+      }
+      return existing.id;
+    }
+    const res = this.driver.run(
+      `INSERT INTO entities(name, name_hash, entity_type, embedding, ts) VALUES (?, ?, ?, ?, ?)`,
+      [norm, nameHash, entityType, blob, now]
+    );
+    return res.lastInsertRowid;
+  }
+
+  getEntity(name: string): EntityRow | undefined {
+    const nameHash = hashText(normalizeQuery(name));
+    return firstRow<EntityRow>(
+      this.driver.all<EntityRow>(`SELECT * FROM entities WHERE name_hash = ?`, [nameHash])
+    );
+  }
+
+  insertTriplet(
+    subjectName: string,
+    predicate: string,
+    objectName: string,
+    sourceMsgId: number | null = null,
+    ts?: number
+  ): number {
+    const now = ts ?? Date.now();
+    const subId = this.upsertEntity(subjectName, 'entity', undefined, now);
+    const objId = this.upsertEntity(objectName, 'entity', undefined, now);
+    const normPred = normalizeQuery(predicate);
+    const existing = firstRow<IdRow>(
+      this.driver.all<IdRow>(
+        `SELECT id FROM triplets WHERE subject_id = ? AND predicate = ? AND object_id = ?`,
+        [subId, normPred, objId]
+      )
+    );
+    if (existing) return existing.id;
+    const res = this.driver.run(
+      `INSERT INTO triplets(subject_id, predicate, object_id, source_msg_id, ts) VALUES (?, ?, ?, ?, ?)`,
+      [subId, normPred, objId, sourceMsgId, now]
+    );
+    return res.lastInsertRowid;
+  }
+
+  linkEntityToChunk(entityId: number, chunkId: number, provenanceScore = 1.0): void {
+    this.driver.run(
+      `INSERT INTO entity_paragraphs(entity_id, chunk_id, provenance_score) VALUES (?, ?, ?)
+       ON CONFLICT(entity_id, chunk_id) DO UPDATE SET provenance_score = ?`,
+      [entityId, chunkId, provenanceScore, provenanceScore]
+    );
+  }
+
+  getTripletsForEntity(entityId: number): TripletDetail[] {
+    interface JoinedTripletRow {
+      id: number;
+      subject: string;
+      predicate: string;
+      object: string;
+      source_msg_id: number | null;
+    }
+    const rows = this.driver.all<JoinedTripletRow>(
+      `SELECT t.id, s.name AS subject, t.predicate, o.name AS object, t.source_msg_id
+       FROM triplets t
+       JOIN entities s ON t.subject_id = s.id
+       JOIN entities o ON t.object_id = o.id
+       WHERE t.subject_id = ? OR t.object_id = ?`,
+      [entityId, entityId]
+    );
+    return rows.map((r) => ({
+      id: r.id,
+      subject: r.subject,
+      predicate: r.predicate,
+      object: r.object,
+      sourceMsgId: r.source_msg_id,
+    }));
+  }
+
+  getGraphNeighborhood(entityNames: string[], limitChunks = 10): GraphNeighborhood {
+    const seedIds: number[] = [];
+    const seedEntities: EntityRow[] = [];
+    for (const name of entityNames) {
+      const ent = this.getEntity(name);
+      if (ent) {
+        seedIds.push(ent.id);
+        seedEntities.push(ent);
+      }
+    }
+    if (seedIds.length === 0) {
+      return { entities: [], triplets: [], chunks: [] };
+    }
+
+    const placeholders = seedIds.map(() => '?').join(',');
+    interface JoinedTripletRow {
+      id: number;
+      subject_id: number;
+      subject: string;
+      predicate: string;
+      object_id: number;
+      object: string;
+      source_msg_id: number | null;
+    }
+    const tripRows = this.driver.all<JoinedTripletRow>(
+      `SELECT t.id, t.subject_id, s.name AS subject, t.predicate, t.object_id, o.name AS object, t.source_msg_id
+       FROM triplets t
+       JOIN entities s ON t.subject_id = s.id
+       JOIN entities o ON t.object_id = o.id
+       WHERE t.subject_id IN (${placeholders}) OR t.object_id IN (${placeholders})`,
+      [...seedIds, ...seedIds]
+    );
+
+    const neighborEntityIds = new Set<number>(seedIds);
+    const triplets: TripletDetail[] = [];
+    for (const r of tripRows) {
+      neighborEntityIds.add(r.subject_id);
+      neighborEntityIds.add(r.object_id);
+      triplets.push({
+        id: r.id,
+        subject: r.subject,
+        predicate: r.predicate,
+        object: r.object,
+        sourceMsgId: r.source_msg_id,
+      });
+    }
+
+    const allEntityIds = Array.from(neighborEntityIds);
+    const entPlaceholders = allEntityIds.map(() => '?').join(',');
+    const entities = this.driver.all<EntityRow>(
+      `SELECT * FROM entities WHERE id IN (${entPlaceholders})`,
+      allEntityIds
+    );
+
+    interface ChunkWithScore extends ChunkRow {
+      provenance_score: number;
+    }
+    const chunkRows = this.driver.all<ChunkWithScore>(
+      `SELECT c.*, ep.provenance_score
+       FROM chunks c
+       JOIN entity_paragraphs ep ON c.id = ep.chunk_id
+       WHERE ep.entity_id IN (${entPlaceholders})
+       ORDER BY ep.provenance_score DESC, c.ts DESC
+       LIMIT ?`,
+      [...allEntityIds, limitChunks]
+    );
+
+    const chunks: RecalledChunk[] = chunkRows.map((c) => ({
+      id: c.id,
+      kind: c.kind,
+      ref_id: c.ref_id,
+      text: c.text,
+      ts: c.ts,
+      score: c.provenance_score,
+    }));
+
+    return { entities, triplets, chunks };
+  }
+
+  upsertEntityCluster(
+    name: string,
+    summaryText?: string,
+    centroidVec?: Float32Array,
+    ts?: number
+  ): number {
+    const now = ts ?? Date.now();
+    const blob = centroidVec ? floatsToBytes(centroidVec) : null;
+    const norm = normalizeQuery(name);
+    const existing = firstRow<IdRow>(
+      this.driver.all<IdRow>(`SELECT id FROM entity_clusters WHERE name = ?`, [norm])
+    );
+    if (existing) {
+      this.driver.run(
+        `UPDATE entity_clusters SET summary_text = COALESCE(?, summary_text), centroid_vec = COALESCE(?, centroid_vec), ts = ? WHERE id = ?`,
+        [summaryText ?? null, blob, now, existing.id]
+      );
+      return existing.id;
+    }
+    const res = this.driver.run(
+      `INSERT INTO entity_clusters(name, centroid_vec, summary_text, ts) VALUES (?, ?, ?, ?)`,
+      [norm, blob, summaryText ?? null, now]
+    );
+    return res.lastInsertRowid;
+  }
+
+  graphStats(): GraphStats {
+    const count = (table: string): number =>
+      firstRow<CountRow>(this.driver.all<CountRow>(`SELECT COUNT(*) AS n FROM ${table}`))?.n ?? 0;
+    return {
+      entities: count('entities'),
+      triplets: count('triplets'),
+      entityParagraphs: count('entity_paragraphs'),
+      entityClusters: count('entity_clusters'),
+    };
+  }
+
   stats(): MemoryStats {
     const count = (table: string): number =>
       firstRow<CountRow>(this.driver.all<CountRow>(`SELECT COUNT(*) AS n FROM ${table}`))?.n ?? 0;

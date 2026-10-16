@@ -58,6 +58,8 @@ attachments). Genuinely device-impossible here: #1 (real-device run), #3
 | 26 | Pinned "memory" notes | GAPS §4 / PHASE2 §2 | ✅ Done (memory store + Settings UI + prompt injection) |
 | 27 | First-run onboarding flow | GAPS §3 | ✅ Done (shown until dismissed) |
 | 28 | Dynamic Type support | GAPS §3 / PHASE2 §9 | ✅ Done — no-op: no `allowFontScaling` overrides anywhere, RN scales by default; confirm visually on device |
+| 29 | SmartRAG Native Graph Memory & Multi-Hop Retrieval (arXiv:2607.14661v1) | GAPS / SOTA | ✅ Done (MRGraph SQLite tables, background write-back triplet extraction, plan-guided multi-hop hybrid retrieval) |
+
 
 ## Backend — accounts, sync, share (plan: docs/plans/2026-09-23-backend-accounts-sync-share.md)
 

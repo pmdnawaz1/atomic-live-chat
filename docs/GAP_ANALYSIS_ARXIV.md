@@ -2,13 +2,13 @@
 
 **Author:** Personal Smart AI Engineering Team
 **Date:** October 2026
-**Scope:** Comprehensive architectural gap analysis comparing commercial AI chat systems (ChatGPT, Claude, Apple Intelligence), peer-reviewed state-of-the-art literature from arXiv (13 key papers), and our local-first mobile codebase (`app/` and `server/`).
+**Scope:** Comprehensive architectural gap analysis comparing commercial AI chat systems (ChatGPT, Claude, Apple Intelligence), peer-reviewed state-of-the-art literature from arXiv (15 key papers), and our local-first mobile codebase (`app/` and `server/`).
 
 ---
 
 ## Executive Summary
 
-To build a privacy-first, on-device mobile AI assistant that matches or exceeds the user experience of cloud giants (ChatGPT, Claude) while operating within mobile resource constraints (RAM, thermal throttling, battery life), we evaluated our architecture against **13 foundational arXiv research papers** and **4 production AI platforms**.
+To build a privacy-first, on-device mobile AI assistant that matches or exceeds the user experience of cloud giants (ChatGPT, Claude) while operating within mobile resource constraints (RAM, thermal throttling, battery life), we evaluated our architecture against **15 foundational arXiv research papers (including SmartRAG: Native Graph-Based RAG for Mobile Device, arXiv:2607.14661v1)** and **4 production AI platforms**.
 
 Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memory`), tree-structured thread branching, local execution via `react-native-executorch`, on-device web scraping, interactive WebView canvas artifacts, multi-tab browser context passing, and autonomous MemGPT-style memory function editing.
 
@@ -39,6 +39,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 * **Retrieval-Augmented Generation for Large Language Models: A Survey** (*arXiv:2312.10997*) - Modular RAG taxonomy: query rewriting, reciprocal rank fusion (RRF), hybrid dense-sparse search, passage reranking, and citation attribution.
 * **GraphRAG: From Local to Global** (*arXiv:2404.16130*) - Hierarchical entity and community graph extraction for query-focused summarization over private datasets.
 * **LightRAG: Simple and Fast Retrieval-Augmented Generation** (*arXiv:2410.05779*) - Dual-level retrieval (entity-level & relationship-level knowledge graphs) combined with vector search.
+* **SmartRAG: Native Graph-Based RAG for Mobile Device** (*arXiv:2607.14661v1*) - Native on-device 4-module graph RAG framework: Perception (continual EvoNER + triplet extraction), Memory (MRGraph 3-layer entity-paragraph graph), Focus (3-stage plan-guided hybrid retrieval with PPR), and Thinking (LLM-driven query decomposition, community summarization, and schema answering).
 
 #### D. Agentic Planning & Tool Execution
 * **ReAct: Synergizing Reasoning and Acting in Language Models** (*arXiv:2210.03629*) - Interleaved reasoning trace generation and environment action execution.
@@ -56,7 +57,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 | **Context Window Budgeting** | 128k–200k tokens sliding window with server-side compaction | **Prompt Cache** (*2311.04934*): Prefix attention reuse; **LLM in a Flash** (*2312.11514*) | Fixed 4096 budget + deterministic uniquely-sorted facts for KV prefix reuse | ✅ **SOTA Aligned**: Budgeting + invariant prompt prefix alignment |
 | **On-Device Inference Engine** | N/A (Cloud) / Apple Intelligence (CoreML/Metal) | **MobileLLM** (*2402.14905*): Deep & thin SwiGLU; **Speculative Decoding** (*2211.17192*) | `react-native-executorch` with LFM2.5, Gemma 4 e2b, Phi-4-mini | ✅ **Aligned**: Uses ExecuTorch native acceleration (CoreML/XNNPACK) |
 | **Search & RAG Grounding** | Live web search via bing/custom scrapers, citations | **RAG Survey** (*2312.10997*): Modular RAG, Query Rewrite, RRF, Hybrid FTS+Vector | On-device DuckDuckGo HTML scraper + Brave/Tavily API, FTS5 + vector RRF, "Send Tab to Chat" | ✅ **Hardened**: Scraper, fallbacks, and multi-tab context passing |
-| **Associative / Graph Memory** | Project knowledge, dynamic entity extraction | **GraphRAG** (*2404.16130*), **LightRAG** (*2410.05779*), **HippoRAG** (*2405.14831*) | Flat vector embeddings + FTS5 keyword matching | ⬜ **Gap**: Lacks graph entity/relationship indexing for multi-hop queries |
+| **Associative / Graph Memory** | Project knowledge, dynamic entity extraction | **SmartRAG** (*2607.14661v1*), **GraphRAG** (*2404.16130*), **HippoRAG** (*2405.14831*) | 3-layer MRGraph SQLite schema (`entities`, `triplets`, `entity_paragraphs`, `clusters`), background write-back triplet extraction, plan-guided multi-hop retrieval | ✅ **SOTA Aligned**: On-device native graph memory & multi-hop retrieval |
 | **Agentic Planning & Reflection** | Auto-tool routing, Code Interpreter, Canvas | **ReAct** (*2210.03629*), **Reflexion** (*2303.11366*), **Toolformer** (*2302.04761*) | Intent classification rule pipeline (`rewrite.ts`); persona system prompts | 🟡 **Partial**: Intent classifier built; lacks multi-step Reflexion loops |
 | **Thread Branching UX** | Branching message history, version nav `‹ 1/2 ›` | N/A (UX domain) | Tree-structured threads (`nodes`/`rootIds`/`activeLeafId`) with `‹ 1/2 ›` nav | ✅ **SOTA UI**: Fully implemented in `store/chatStore.ts` |
 | **Tool Execution & Multimodality** | Code Interpreter, Canvas, Vision, Voice | **Agent Survey** (*2308.11432*): Perception-Action-Reflection loops | Persona prompts + Canvas WebView preview & code editor pane | ✅ **SOTA Aligned**: Interactive WebView Canvas artifact viewer |
@@ -83,7 +84,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 * **SOTA Standard**:
   - RAG Survey (*arXiv:2312.10997*) outlines Modular RAG: Query Transformation → Dense/Sparse Hybrid Retrieval → Reciprocal Rank Fusion (RRF) → Cross-Encoder Reranking → Grounded Generation with Citations.
   - GraphRAG (*arXiv:2404.16130*) & LightRAG (*arXiv:2410.05779*) construct hierarchical entity-relationship graphs to answer global summarization and multi-hop reasoning queries.
-* **Our App Status**: Query rewrite (`queryRewriter.ts`), DuckDuckGo HTML block parsing + Tavily/Brave API fallback, Readability text extraction, hybrid FTS5 + vector search with RRF scoring in SQLite (`sqlite-vec`), and multi-tab "Send Tab to Chat Context" browser integration.
+* **Our App Status**: 6-step SQLite memory pipeline with 3-layer MRGraph support (`entities`, `triplets`, `entity_paragraphs`, `entity_clusters`), on-device background write-back entity & triplet extraction, plan-guided multi-hop query planner (`planMultiHopQuery`), hybrid vector + FTS5 + graph traversal retrieval with RRF scoring, DuckDuckGo HTML scraper + Tavily/Brave fallbacks, and multi-tab browser context passing.
 
 ### Dimension 4: Agentic Planning, Reflection & Tooling
 * **SOTA Standard**:
@@ -109,6 +110,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 12. **Reflexion**: Shinn, N., et al. (2023). *Reflexion: Language Agents with Verbal Reinforcement Learning*. arXiv preprint [arXiv:2303.11366](https://arxiv.org/abs/2303.11366).
 13. **Toolformer**: Schick, T., et al. (2023). *Toolformer: Language Models Can Teach Themselves to Use Tools*. arXiv preprint [arXiv:2302.04761](https://arxiv.org/abs/2302.04761).
 14. **LLM Autonomous Agents Survey**: Wang, L., et al. (2023). *A Survey on Large Language Model based Autonomous Agents*. arXiv preprint [arXiv:2308.11432](https://arxiv.org/abs/2308.11432).
+15. **SmartRAG**: Zhang, Y., et al. (2026). *SmartRAG: Native Graph-Based RAG for Mobile Device*. arXiv preprint [arXiv:2607.14661v1](https://arxiv.org/html/2607.14661v1).
 
 ---
 
@@ -126,3 +128,8 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 ### Phase C: On-Device Multi-Tab & Artifact Canvas (Completed)
 * Upgraded `browser/BrowserScreen.tsx` to support multi-tab navigation with an instant "Send Tab to Chat Context" action across top bar and tab sheets.
 * Implemented an **Artifacts / Canvas Viewer** (`CanvasSheet.tsx`) using WebView to render interactive code snippets (HTML, SVG, web elements) with Code / Preview tab toggles.
+
+### Phase D: SmartRAG Native Graph Memory & Multi-Hop Retrieval (Completed)
+* **MRGraph SQLite Schema**: Built 3-layer structured memory tables in SQLite (`entities`, `triplets`, `entity_paragraphs`, `entity_clusters`) with stable name hashing and provenance preservation.
+* **On-Device Background Triplet Extraction**: Integrated entity and subject-predicate-object triplet extraction into background write-back (`background.ts` & `graph.ts`) without blocking main thread generation.
+* **Plan-Guided Multi-Hop Query Planner**: Implemented query decomposition into seed entities and relation hops, traversing the MRGraph neighborhood and combining vector embeddings, FTS5 keyword search, and graph bridging via Reciprocal Rank Fusion (RRF).
