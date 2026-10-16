@@ -95,9 +95,45 @@ export const SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_semantic_created ON semantic_cache(created)`,
   `CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS entities(
+    id INTEGER PRIMARY KEY,
+    name TEXT UNIQUE NOT NULL,
+    name_hash TEXT UNIQUE NOT NULL,
+    entity_type TEXT NOT NULL DEFAULT "entity",
+    embedding BLOB,
+    ts INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_entities_name_hash ON entities(name_hash)`,
+  `CREATE INDEX IF NOT EXISTS idx_entities_type ON entities(entity_type)`,
+  `CREATE TABLE IF NOT EXISTS triplets(
+    id INTEGER PRIMARY KEY,
+    subject_id INTEGER NOT NULL,
+    predicate TEXT NOT NULL,
+    object_id INTEGER NOT NULL,
+    source_msg_id INTEGER,
+    ts INTEGER NOT NULL,
+    FOREIGN KEY(subject_id) REFERENCES entities(id),
+    FOREIGN KEY(object_id) REFERENCES entities(id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_triplets_sub ON triplets(subject_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_triplets_obj ON triplets(object_id)`,
+  `CREATE TABLE IF NOT EXISTS entity_paragraphs(
+    entity_id INTEGER NOT NULL,
+    chunk_id INTEGER NOT NULL,
+    provenance_score REAL NOT NULL DEFAULT 1.0,
+    PRIMARY KEY(entity_id, chunk_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_ep_chunk ON entity_paragraphs(chunk_id)`,
+  `CREATE TABLE IF NOT EXISTS entity_clusters(
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    centroid_vec BLOB,
+    summary_text TEXT,
+    ts INTEGER NOT NULL
+  )`,
 ];
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export function vecTableStatement(dim: number): string {
   return `CREATE VIRTUAL TABLE chunks_vec USING vec0(embedding float[${dim}])`;
