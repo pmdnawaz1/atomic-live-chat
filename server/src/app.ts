@@ -14,7 +14,12 @@ import { authRoutes } from "./routes/auth.js";
 import { healthRoutes } from "./routes/health.js";
 import { sharePageRoutes, shareRoutes } from "./routes/share.js";
 import { syncRoutes } from "./routes/sync.js";
-import { PgShareStore, PgSyncStore, type ShareStore, type SyncStore } from "./sync/store.js";
+import {
+  PgShareStore,
+  PgSyncStore,
+  type ShareStore,
+  type SyncStore,
+} from "./sync/store.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -33,7 +38,10 @@ export interface BuildOptions {
   shareStore?: ShareStore;
 }
 
-export async function buildApp(cfg: AppConfig, opts: BuildOptions = {}): Promise<FastifyInstance> {
+export async function buildApp(
+  cfg: AppConfig,
+  opts: BuildOptions = {},
+): Promise<FastifyInstance> {
   const app = Fastify({
     logger: opts.logger
       ? {
@@ -51,8 +59,10 @@ export async function buildApp(cfg: AppConfig, opts: BuildOptions = {}): Promise
   const store: AuthStore = opts.store ?? new PgAuthStore(cfg.databaseUrl);
   // Pg stores are lazy (the pool connects on first query), so constructing
   // them with an empty URL is safe for route tests that never touch sync.
-  const syncStore: SyncStore = opts.syncStore ?? new PgSyncStore(cfg.databaseUrl);
-  const shareStore: ShareStore = opts.shareStore ?? new PgShareStore(cfg.databaseUrl);
+  const syncStore: SyncStore =
+    opts.syncStore ?? new PgSyncStore(cfg.databaseUrl);
+  const shareStore: ShareStore =
+    opts.shareStore ?? new PgShareStore(cfg.databaseUrl);
 
   await app.register(cors, { origin: false });
   await app.register(jwt, { secret: cfg.jwtSecret });
@@ -62,27 +72,41 @@ export async function buildApp(cfg: AppConfig, opts: BuildOptions = {}): Promise
   // tokens whose user no longer exists (e.g. after account deletion).
   app.decorate(
     "authenticate",
-    async function (request: FastifyRequest, reply: FastifyReply): Promise<void> {
+    async function (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ): Promise<void> {
       let subject: unknown = null;
       try {
-        const payload = (await request.jwtVerify()) as unknown as { sub?: unknown };
+        const payload = (await request.jwtVerify()) as unknown as {
+          sub?: unknown;
+        };
         subject = payload.sub;
       } catch {
         await reply.code(401).send({
-          error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Missing, expired, or invalid access token",
+          },
         });
         return;
       }
       if (typeof subject !== "string") {
         await reply.code(401).send({
-          error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Missing, expired, or invalid access token",
+          },
         });
         return;
       }
       const user = await store.findUserById(subject);
       if (user === null) {
         await reply.code(401).send({
-          error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+          error: {
+            code: "UNAUTHORIZED",
+            message: "Missing, expired, or invalid access token",
+          },
         });
         return;
       }
@@ -94,12 +118,17 @@ export async function buildApp(cfg: AppConfig, opts: BuildOptions = {}): Promise
   await app.register(authRoutes(cfg, store), { prefix: "/v1/auth" });
   await app.register(accountRoutes(store));
   await app.register(syncRoutes(syncStore), { prefix: "/v1/sync" });
-  await app.register(shareRoutes(syncStore, shareStore), { prefix: "/v1/share" });
+  await app.register(shareRoutes(syncStore, shareStore), {
+    prefix: "/v1/share",
+  });
   await app.register(sharePageRoutes(shareStore));
 
   app.setNotFoundHandler(async (request, reply) => {
     await reply.code(404).send({
-      error: { code: "NOT_FOUND", message: `No route for ${request.method} ${request.url}` },
+      error: {
+        code: "NOT_FOUND",
+        message: `No route for ${request.method} ${request.url}`,
+      },
     });
   });
 
@@ -115,7 +144,10 @@ export async function buildApp(cfg: AppConfig, opts: BuildOptions = {}): Promise
     } else if (status === 500) {
       code = "INTERNAL";
     } else {
-      code = typeof err.code === "string" && err.code !== "" ? err.code : "BAD_REQUEST";
+      code =
+        typeof err.code === "string" && err.code !== ""
+          ? err.code
+          : "BAD_REQUEST";
     }
     await reply.code(status).send({ error: { code, message: err.message } });
   });

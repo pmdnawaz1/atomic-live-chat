@@ -19,14 +19,18 @@ export function forbiddenError(): { error: { code: string; message: string } } {
   return {
     error: {
       code: FORBIDDEN_CODE,
-      message: "Payload contains a forbidden provider-keys field; nothing was stored",
+      message:
+        "Payload contains a forbidden provider-keys field; nothing was stored",
     },
   };
 }
 
 // Deep scan for the forbidden key anywhere in a JSON value. Object keys are
 // compared case-insensitively; arrays are traversed; cycles are tolerated.
-export function hasForbiddenKey(value: unknown, seen: Set<object> = new Set()): boolean {
+export function hasForbiddenKey(
+  value: unknown,
+  seen: Set<object> = new Set(),
+): boolean {
   const wanted = forbiddenKey().toLowerCase();
   if (Array.isArray(value)) {
     for (const item of value) {

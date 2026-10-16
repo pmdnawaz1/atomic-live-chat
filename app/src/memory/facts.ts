@@ -95,9 +95,7 @@ export function processAutonomousMemoryCommands(
     }
   }
 
-  const deleteMatches = text.matchAll(
-    /\[(?:MEMORY_DELETE|delete_invalid_fact):\s*([^\]]+)\]/gi
-  );
+  const deleteMatches = text.matchAll(/\[(?:MEMORY_DELETE|delete_invalid_fact):\s*([^\]]+)\]/gi);
   for (const match of deleteMatches) {
     if (match[1]) {
       const key = clean(match[1], MAX_KEY).toLowerCase();
@@ -105,9 +103,7 @@ export function processAutonomousMemoryCommands(
     }
   }
 
-  const coreDeleteMatches = text.matchAll(
-    /core_memory_delete\s*\(\s*["']?([^)"']+)["']?\s*\)/gi
-  );
+  const coreDeleteMatches = text.matchAll(/core_memory_delete\s*\(\s*["']?([^)"']+)["']?\s*\)/gi);
   for (const match of coreDeleteMatches) {
     if (match[1]) {
       const key = clean(match[1], MAX_KEY).toLowerCase();

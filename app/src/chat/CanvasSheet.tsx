@@ -110,10 +110,7 @@ export default function CanvasSheet({
               color={mode === 'code' ? theme.text : theme.textMuted}
             />
             <Text
-              style={[
-                styles.tabText,
-                { color: mode === 'code' ? theme.text : theme.textMuted },
-              ]}
+              style={[styles.tabText, { color: mode === 'code' ? theme.text : theme.textMuted }]}
             >
               Code
             </Text>
@@ -136,10 +133,7 @@ export default function CanvasSheet({
               color={mode === 'preview' ? theme.text : theme.textMuted}
             />
             <Text
-              style={[
-                styles.tabText,
-                { color: mode === 'preview' ? theme.text : theme.textMuted },
-              ]}
+              style={[styles.tabText, { color: mode === 'preview' ? theme.text : theme.textMuted }]}
             >
               Preview
             </Text>

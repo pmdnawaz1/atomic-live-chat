@@ -140,12 +140,16 @@ export default function AssistantSession({
   const [turnStatus, setTurnStatus] = useState<TurnStatus>(null);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
   const [actionSheetFor, setActionSheetFor] = useState<MessageNode | null>(null);
-  const [pendingContext, setPendingContext] = useState<PendingContext | null>(initialPendingContext ?? null);
+  const [pendingContext, setPendingContext] = useState<PendingContext | null>(
+    initialPendingContext ?? null
+  );
   const [searchSheet, setSearchSheet] = useState<{ query: string; results: SearchResult[] } | null>(
     null
   );
   const [searching, setSearching] = useState(false);
-  const [canvas, setCanvas] = useState<{ title: string; text: string; language?: string } | null>(null);
+  const [canvas, setCanvas] = useState<{ title: string; text: string; language?: string } | null>(
+    null
+  );
   const [showJump, setShowJump] = useState(false);
   const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
   const listRef = useRef<FlashListRef<MessageNode>>(null);

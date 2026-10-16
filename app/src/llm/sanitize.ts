@@ -6,7 +6,8 @@
  */
 const CONTROL_TOKEN = /<\|[a-z_]+\|>|<\/?(start_of_turn|end_of_turn|bos|eos|s)>/gi;
 const LEADING_ROLE = /^\s*(assistant|model)\s*\n/i;
-const MEMORY_DIRECTIVE_RE = /\[(?:MEMORY_UPDATE|MEMORY_DELETE|extract_user_fact|delete_invalid_fact):\s*[^\]]+\]|core_memory_(?:append|delete)\s*\([^)]+\)/gi;
+const MEMORY_DIRECTIVE_RE =
+  /\[(?:MEMORY_UPDATE|MEMORY_DELETE|extract_user_fact|delete_invalid_fact):\s*[^\]]+\]|core_memory_(?:append|delete)\s*\([^)]+\)/gi;
 
 export function sanitizeModelText(text: string): string {
   if (!text) return text;

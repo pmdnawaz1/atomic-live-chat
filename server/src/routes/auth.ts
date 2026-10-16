@@ -96,7 +96,11 @@ async function issueSession(
   store: AuthStore,
   user: UserRecord,
   familyId: string,
-): Promise<{ accessToken: string; refreshToken: string; refreshExpiresAt: string }> {
+): Promise<{
+  accessToken: string;
+  refreshToken: string;
+  refreshExpiresAt: string;
+}> {
   const refreshToken = newRefreshToken();
   const expiresAtMs = Date.now() + cfg.refreshTokenTtlDays * 86_400_000;
   await store.addRefreshToken({
@@ -105,11 +109,21 @@ async function issueSession(
     tokenHash: hashRefreshToken(refreshToken),
     expiresAtMs,
   });
-  const accessToken = app.jwt.sign({ sub: user.id }, { expiresIn: cfg.accessTokenTtlSeconds });
-  return { accessToken, refreshToken, refreshExpiresAt: new Date(expiresAtMs).toISOString() };
+  const accessToken = app.jwt.sign(
+    { sub: user.id },
+    { expiresIn: cfg.accessTokenTtlSeconds },
+  );
+  return {
+    accessToken,
+    refreshToken,
+    refreshExpiresAt: new Date(expiresAtMs).toISOString(),
+  };
 }
 
-async function sendLocked(reply: FastifyReply, retryAfterSeconds: number): Promise<void> {
+async function sendLocked(
+  reply: FastifyReply,
+  retryAfterSeconds: number,
+): Promise<void> {
   await reply.code(423).send({
     error: {
       code: "ACCOUNT_LOCKED",
@@ -128,30 +142,53 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         schema: { body: credentialsSchema },
         config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
       },
-      async (request: FastifyRequest<{ Body: CredentialsBody }>, reply: FastifyReply) => {
+      async (
+        request: FastifyRequest<{ Body: CredentialsBody }>,
+        reply: FastifyReply,
+      ) => {
         const email = normalizeEmail(request.body.email);
         const password =
-          typeof request.body.password === "string" ? request.body.password : null;
-        if (email === null || password === null || password.length < MIN_PASSWORD_LENGTH) {
+          typeof request.body.password === "string"
+            ? request.body.password
+            : null;
+        if (
+          email === null ||
+          password === null ||
+          password.length < MIN_PASSWORD_LENGTH
+        ) {
           await reply.code(400).send({
             error: {
               code: "VALIDATION",
-              message: "Email must be valid and password must be at least 12 characters",
+              message:
+                "Email must be valid and password must be at least 12 characters",
             },
           });
           return;
         }
-        const user = await store.createUser(email, await hashPassword(password));
+        const user = await store.createUser(
+          email,
+          await hashPassword(password),
+        );
         if (user === null) {
           await reply.code(409).send({
-            error: { code: "EMAIL_TAKEN", message: "An account with this email already exists" },
+            error: {
+              code: "EMAIL_TAKEN",
+              message: "An account with this email already exists",
+            },
           });
           return;
         }
         const session = await issueSession(app, cfg, store, user, randomUUID());
         await reply
           .code(201)
-          .send(sessionResponse(user, session.accessToken, session.refreshToken, session.refreshExpiresAt));
+          .send(
+            sessionResponse(
+              user,
+              session.accessToken,
+              session.refreshToken,
+              session.refreshExpiresAt,
+            ),
+          );
       },
     );
 
@@ -161,7 +198,10 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         schema: { body: credentialsSchema },
         config: { rateLimit: { max: 100, timeWindow: "1 minute" } },
       },
-      async (request: FastifyRequest<{ Body: CredentialsBody }>, reply: FastifyReply) => {
+      async (
+        request: FastifyRequest<{ Body: CredentialsBody }>,
+        reply: FastifyReply,
+      ) => {
         const raw =
           typeof request.body.email === "string"
             ? request.body.email.trim().toLowerCase()
@@ -169,13 +209,18 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         const now = Date.now();
         const state = loginAttempts.get(raw);
         if (state !== undefined && state.lockUntilMs > now) {
-          const retryAfterSeconds = Math.max(1, Math.ceil((state.lockUntilMs - now) / 1000));
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((state.lockUntilMs - now) / 1000),
+          );
           await sendLocked(reply, retryAfterSeconds);
           return;
         }
         const email = EMAIL_RE.test(raw) ? raw : null;
         const password =
-          typeof request.body.password === "string" ? request.body.password : "";
+          typeof request.body.password === "string"
+            ? request.body.password
+            : "";
         const user = email === null ? null : await store.findUserByEmail(email);
         const passwordOk =
           user === null || password === ""
@@ -191,7 +236,10 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
           }
           loginAttempts.set(raw, { failures, lockUntilMs: 0 });
           await reply.code(401).send({
-            error: { code: "INVALID_CREDENTIALS", message: "Wrong email or password" },
+            error: {
+              code: "INVALID_CREDENTIALS",
+              message: "Wrong email or password",
+            },
           });
           return;
         }
@@ -199,7 +247,14 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         const session = await issueSession(app, cfg, store, user, randomUUID());
         await reply
           .code(200)
-          .send(sessionResponse(user, session.accessToken, session.refreshToken, session.refreshExpiresAt));
+          .send(
+            sessionResponse(
+              user,
+              session.accessToken,
+              session.refreshToken,
+              session.refreshExpiresAt,
+            ),
+          );
       },
     );
 
@@ -209,21 +264,31 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         schema: { body: refreshSchema },
         config: { rateLimit: { max: 200, timeWindow: "1 minute" } },
       },
-      async (request: FastifyRequest<{ Body: RefreshBody }>, reply: FastifyReply) => {
+      async (
+        request: FastifyRequest<{ Body: RefreshBody }>,
+        reply: FastifyReply,
+      ) => {
         const presented =
-          typeof request.body.refreshToken === "string" && request.body.refreshToken !== ""
+          typeof request.body.refreshToken === "string" &&
+          request.body.refreshToken !== ""
             ? request.body.refreshToken
             : null;
         if (presented === null) {
           await reply.code(400).send({
-            error: { code: "VALIDATION", message: "refreshToken must be a non-empty string" },
+            error: {
+              code: "VALIDATION",
+              message: "refreshToken must be a non-empty string",
+            },
           });
           return;
         }
         const rec = await store.findRefreshToken(hashRefreshToken(presented));
         if (rec === null) {
           await reply.code(401).send({
-            error: { code: "INVALID_REFRESH", message: "Unknown or expired refresh token" },
+            error: {
+              code: "INVALID_REFRESH",
+              message: "Unknown or expired refresh token",
+            },
           });
           return;
         }
@@ -233,7 +298,8 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
           await reply.code(401).send({
             error: {
               code: "REFRESH_REUSED",
-              message: "Refresh token reuse detected; the token family was revoked",
+              message:
+                "Refresh token reuse detected; the token family was revoked",
             },
           });
           return;
@@ -241,14 +307,20 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         if (rec.expiresAtMs <= Date.now()) {
           await store.revokeRefreshToken(rec.id);
           await reply.code(401).send({
-            error: { code: "INVALID_REFRESH", message: "Unknown or expired refresh token" },
+            error: {
+              code: "INVALID_REFRESH",
+              message: "Unknown or expired refresh token",
+            },
           });
           return;
         }
         const user = await store.findUserById(rec.userId);
         if (user === null) {
           await reply.code(401).send({
-            error: { code: "INVALID_REFRESH", message: "Unknown or expired refresh token" },
+            error: {
+              code: "INVALID_REFRESH",
+              message: "Unknown or expired refresh token",
+            },
           });
           return;
         }
@@ -268,7 +340,10 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         schema: { body: refreshSchema },
         config: { rateLimit: { max: 200, timeWindow: "1 minute" } },
       },
-      async (request: FastifyRequest<{ Body: RefreshBody }>, reply: FastifyReply) => {
+      async (
+        request: FastifyRequest<{ Body: RefreshBody }>,
+        reply: FastifyReply,
+      ) => {
         // Always 200: revoking is idempotent and the response must not reveal
         // whether a token existed.
         if (
@@ -297,19 +372,29 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         schema: { body: changePasswordSchema },
         config: { rateLimit: { max: 10, timeWindow: "1 minute" } },
       },
-      async (request: FastifyRequest<{ Body: ChangePasswordBody }>, reply: FastifyReply) => {
+      async (
+        request: FastifyRequest<{ Body: ChangePasswordBody }>,
+        reply: FastifyReply,
+      ) => {
         const userId = request.authUserId;
-        const user = userId === undefined ? null : await store.findUserById(userId);
+        const user =
+          userId === undefined ? null : await store.findUserById(userId);
         if (user === null) {
           await reply.code(401).send({
-            error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
           });
           return;
         }
         const { currentPassword, newPassword } = request.body;
         if (!(await verifyPassword(currentPassword, user.passwordHash))) {
           await reply.code(403).send({
-            error: { code: "INVALID_CREDENTIALS", message: "Current password is incorrect" },
+            error: {
+              code: "INVALID_CREDENTIALS",
+              message: "Current password is incorrect",
+            },
           });
           return;
         }
@@ -324,17 +409,28 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
         }
         if (newPassword === currentPassword) {
           await reply.code(400).send({
-            error: { code: "VALIDATION", message: "New password must be different" },
+            error: {
+              code: "VALIDATION",
+              message: "New password must be different",
+            },
           });
           return;
         }
-        await store.updatePasswordHash(user.id, await hashPassword(newPassword));
+        await store.updatePasswordHash(
+          user.id,
+          await hashPassword(newPassword),
+        );
         await store.revokeUserRefreshTokens(user.id);
         const session = await issueSession(app, cfg, store, user, randomUUID());
         await reply
           .code(200)
           .send(
-            sessionResponse(user, session.accessToken, session.refreshToken, session.refreshExpiresAt),
+            sessionResponse(
+              user,
+              session.accessToken,
+              session.refreshToken,
+              session.refreshExpiresAt,
+            ),
           );
       },
     );

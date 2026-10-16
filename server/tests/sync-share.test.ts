@@ -17,7 +17,9 @@ const cfg: AppConfig = {
 
 let userSeq = 0;
 
-async function withApp(fn: (app: FastifyInstance) => Promise<void>): Promise<void> {
+async function withApp(
+  fn: (app: FastifyInstance) => Promise<void>,
+): Promise<void> {
   const app = await buildApp(cfg, {
     store: new MemoryAuthStore(),
     syncStore: new MemorySyncStore(),
@@ -30,7 +32,9 @@ async function withApp(fn: (app: FastifyInstance) => Promise<void>): Promise<voi
   }
 }
 
-async function register(app: FastifyInstance): Promise<{ accessToken: string }> {
+async function register(
+  app: FastifyInstance,
+): Promise<{ accessToken: string }> {
   userSeq += 1;
   const email = `sync${userSeq}@example.com`;
   const password = "correct-horse-12";
@@ -89,13 +93,19 @@ describe("sync: settings upsert and pull-by-cursor", () => {
         },
       });
       expect(stale.statusCode).toBe(200);
-      expect((stale.json() as { settings: { payload: unknown } }).settings.payload).toEqual({
+      expect(
+        (stale.json() as { settings: { payload: unknown } }).settings.payload,
+      ).toEqual({
         persona: "concise",
         model: "m1",
         provider: "local",
       });
 
-      const full = await app.inject({ method: "GET", url: "/v1/sync/pull", headers });
+      const full = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
       expect(full.statusCode).toBe(200);
       const fullBody = full.json() as {
         settings: { payload: unknown; updatedAt: string };
@@ -236,9 +246,16 @@ describe("sync: threads LWW convergence and tombstones", () => {
         { id: "t1", updatedAt: "2026-09-20T11:00:00.000Z", applied: false },
       ]);
 
-      const pull = await app.inject({ method: "GET", url: "/v1/sync/pull", headers });
-      const threads = (pull.json() as { threads: Array<{ id: string; deletedAt: string | null }> })
-        .threads;
+      const pull = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
+      const threads = (
+        pull.json() as {
+          threads: Array<{ id: string; deletedAt: string | null }>;
+        }
+      ).threads;
       expect(threads).toHaveLength(1);
       expect(threads[0]?.id).toBe("t1");
       expect(threads[0]?.deletedAt).toBe("2026-09-20T11:00:00.000Z");
@@ -255,10 +272,16 @@ describe("sync: threads LWW convergence and tombstones", () => {
         url: "/v1/sync/threads",
         headers,
         payload: {
-          threads: [{ id: "old-tomb", payload: {}, updatedAt: old, deletedAt: old }],
+          threads: [
+            { id: "old-tomb", payload: {}, updatedAt: old, deletedAt: old },
+          ],
         },
       });
-      const pull = await app.inject({ method: "GET", url: "/v1/sync/pull", headers });
+      const pull = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
       expect((pull.json() as { threads: unknown[] }).threads).toEqual([]);
     });
   });
@@ -288,10 +311,19 @@ describe("sync: memory notes", () => {
       });
       expect(put.statusCode).toBe(200);
 
-      const pull = await app.inject({ method: "GET", url: "/v1/sync/pull", headers });
+      const pull = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
       const notes = (
         pull.json() as {
-          memoryNotes: Array<{ id: string; content: string; pinned: boolean; deletedAt: null }>;
+          memoryNotes: Array<{
+            id: string;
+            content: string;
+            pinned: boolean;
+            deletedAt: null;
+          }>;
         }
       ).memoryNotes;
       expect(notes).toEqual([
@@ -364,7 +396,10 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       expect(url).toBe(`/s/${token}`);
 
       // Public resolve (no auth) carries the snapshot for import.
-      const resolved = await app.inject({ method: "GET", url: `/v1/share/${token}` });
+      const resolved = await app.inject({
+        method: "GET",
+        url: `/v1/share/${token}`,
+      });
       expect(resolved.statusCode).toBe(200);
       const resolvedBody = resolved.json() as {
         token: string;
@@ -402,8 +437,22 @@ describe("share: create / resolve / revoke / snapshot page", () => {
                 personaId: "general",
                 modelId: "m1",
                 nodes: {
-                  n1: { id: "n1", parentId: null, childIds: ["n2"], role: "user", content: "Hello tree", createdAt: 100 },
-                  n2: { id: "n2", parentId: "n1", childIds: [], role: "assistant", content: "```ts\nconsole.log(1);\n```", createdAt: 200 },
+                  n1: {
+                    id: "n1",
+                    parentId: null,
+                    childIds: ["n2"],
+                    role: "user",
+                    content: "Hello tree",
+                    createdAt: 100,
+                  },
+                  n2: {
+                    id: "n2",
+                    parentId: "n1",
+                    childIds: [],
+                    role: "assistant",
+                    content: "```ts\nconsole.log(1);\n```",
+                    createdAt: 200,
+                  },
                 },
                 rootIds: ["n1"],
                 activeLeafId: "n2",
@@ -425,7 +474,10 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       expect(created.statusCode).toBe(201);
       const { token } = created.json() as { token: string };
 
-      const resolved = await app.inject({ method: "GET", url: `/v1/share/${token}` });
+      const resolved = await app.inject({
+        method: "GET",
+        url: `/v1/share/${token}`,
+      });
       expect(resolved.statusCode).toBe(200);
       const body = resolved.json() as { snapshotMd: string };
       expect(body.snapshotMd).toContain("# Tree Chat");
@@ -446,7 +498,10 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       expect(revoked.statusCode).toBe(200);
       expect((revoked.json() as { ok: boolean }).ok).toBe(true);
 
-      const gone = await app.inject({ method: "GET", url: `/v1/share/${token}` });
+      const gone = await app.inject({
+        method: "GET",
+        url: `/v1/share/${token}`,
+      });
       expectCode(gone, 404, "SHARE_NOT_FOUND");
       const gonePage = await app.inject({ method: "GET", url: `/s/${token}` });
       expect(gonePage.statusCode).toBe(404);
@@ -472,7 +527,13 @@ describe("share: create / resolve / revoke / snapshot page", () => {
         url: "/v1/sync/threads",
         headers: authHeaders(owner.accessToken),
         payload: {
-          threads: [{ id: "t", payload: { title: "t" }, updatedAt: "2026-09-22T00:00:00.000Z" }],
+          threads: [
+            {
+              id: "t",
+              payload: { title: "t" },
+              updatedAt: "2026-09-22T00:00:00.000Z",
+            },
+          ],
         },
       });
       const created = await app.inject({
@@ -490,7 +551,10 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       });
       expectCode(foreign, 404, "SHARE_NOT_FOUND");
 
-      const unknown = await app.inject({ method: "GET", url: "/v1/share/does-not-exist" });
+      const unknown = await app.inject({
+        method: "GET",
+        url: "/v1/share/does-not-exist",
+      });
       expectCode(unknown, 404, "SHARE_NOT_FOUND");
     });
   });
@@ -548,11 +612,18 @@ describe("negative: provider keys are never accepted or stored", () => {
       expectCode(memoryBad, 400, "API_KEYS_FORBIDDEN");
 
       // Nothing from the rejected writes is visible on pull.
-      const pull = await app.inject({ method: "GET", url: "/v1/sync/pull", headers });
+      const pull = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
       expect(pull.statusCode).toBe(200);
       expect(JSON.stringify(pull.json())).not.toContain("apiKeys");
       expect(JSON.stringify(pull.json())).not.toContain("sk-secret");
-      const body = pull.json() as { threads: unknown[]; memoryNotes: unknown[] };
+      const body = pull.json() as {
+        threads: unknown[];
+        memoryNotes: unknown[];
+      };
       expect(body.threads).toEqual([]);
       expect(body.memoryNotes).toEqual([]);
     });

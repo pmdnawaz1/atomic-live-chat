@@ -12,18 +12,24 @@ import {
 } from "../sync/guards.js";
 import type { ShareRow, ShareStore, SyncStore } from "../sync/store.js";
 
-async function shareNotFound(reply: FastifyReply, message: string): Promise<void> {
+async function shareNotFound(
+  reply: FastifyReply,
+  message: string,
+): Promise<void> {
   await reply.code(404).send({ error: { code: "SHARE_NOT_FOUND", message } });
 }
 
-function extractMessagesFromPayload(payload: Record<string, unknown>): Array<{ role: string; content: string }> {
+function extractMessagesFromPayload(
+  payload: Record<string, unknown>,
+): Array<{ role: string; content: string }> {
   // 1. Check legacy messages array
   const legacy = payload["messages"];
   if (Array.isArray(legacy) && legacy.length > 0) {
     const msgs: Array<{ role: string; content: string }> = [];
     for (const item of legacy) {
       if (isRecord(item)) {
-        const role = typeof item["role"] === "string" ? item["role"] : "message";
+        const role =
+          typeof item["role"] === "string" ? item["role"] : "message";
         const content =
           typeof item["content"] === "string"
             ? item["content"]
@@ -37,7 +43,10 @@ function extractMessagesFromPayload(payload: Record<string, unknown>): Array<{ r
   // 2. Check nodes object (MessageNode tree)
   const nodes = payload["nodes"];
   if (isRecord(nodes)) {
-    const activeLeafId = typeof payload["activeLeafId"] === "string" ? payload["activeLeafId"] : null;
+    const activeLeafId =
+      typeof payload["activeLeafId"] === "string"
+        ? payload["activeLeafId"]
+        : null;
     const pathMsgs: Array<{ role: string; content: string }> = [];
     let currId = activeLeafId;
     const seen = new Set<string>();
@@ -46,7 +55,8 @@ function extractMessagesFromPayload(payload: Record<string, unknown>): Array<{ r
       seen.add(currId);
       const node = nodes[currId] as Record<string, unknown>;
       const role = typeof node["role"] === "string" ? node["role"] : "message";
-      const content = typeof node["content"] === "string" ? node["content"] : "";
+      const content =
+        typeof node["content"] === "string" ? node["content"] : "";
       pathMsgs.unshift({ role, content });
       currId = typeof node["parentId"] === "string" ? node["parentId"] : null;
     }
@@ -56,12 +66,18 @@ function extractMessagesFromPayload(payload: Record<string, unknown>): Array<{ r
     }
 
     // Fallback if no activeLeafId or broken path: collect all nodes sorted by createdAt
-    const allNodes: Array<{ role: string; content: string; createdAt: number }> = [];
+    const allNodes: Array<{
+      role: string;
+      content: string;
+      createdAt: number;
+    }> = [];
     for (const val of Object.values(nodes)) {
       if (isRecord(val)) {
         const role = typeof val["role"] === "string" ? val["role"] : "message";
-        const content = typeof val["content"] === "string" ? val["content"] : "";
-        const createdAt = typeof val["createdAt"] === "number" ? val["createdAt"] : 0;
+        const content =
+          typeof val["content"] === "string" ? val["content"] : "";
+        const createdAt =
+          typeof val["createdAt"] === "number" ? val["createdAt"] : 0;
         allNodes.push({ role, content, createdAt });
       }
     }
@@ -115,7 +131,9 @@ function renderSnapshotHtml(snapshotMd: string): string {
     const trimmed = line.trim();
     if (trimmed.startsWith("```")) {
       if (inCodeBlock) {
-        blocks.push(`<pre><code>${escapeHtml(codeBlockLines.join("\n"))}</code></pre>`);
+        blocks.push(
+          `<pre><code>${escapeHtml(codeBlockLines.join("\n"))}</code></pre>`,
+        );
         codeBlockLines = [];
         inCodeBlock = false;
       } else {
@@ -142,7 +160,9 @@ function renderSnapshotHtml(snapshotMd: string): string {
     }
   }
   if (inCodeBlock) {
-    blocks.push(`<pre><code>${escapeHtml(codeBlockLines.join("\n"))}</code></pre>`);
+    blocks.push(
+      `<pre><code>${escapeHtml(codeBlockLines.join("\n"))}</code></pre>`,
+    );
   }
   return blocks.join("\n");
 }
@@ -185,7 +205,10 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
         const userId = request.authUserId;
         if (userId === undefined) {
           await reply.code(401).send({
-            error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
           });
           return;
         }
@@ -195,10 +218,15 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
         }
         const body = request.body;
         const threadId =
-          isRecord(body) && typeof body["threadId"] === "string" ? body["threadId"] : "";
+          isRecord(body) && typeof body["threadId"] === "string"
+            ? body["threadId"]
+            : "";
         if (threadId === "") {
           await reply.code(400).send({
-            error: { code: "VALIDATION", message: "Body must be { threadId: <string> }" },
+            error: {
+              code: "VALIDATION",
+              message: "Body must be { threadId: <string> }",
+            },
           });
           return;
         }
@@ -219,7 +247,9 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
           buildSnapshotMd(thread.payload),
           thread.payload,
         );
-        await reply.code(201).send({ token: created.token, url: `/s/${created.token}` });
+        await reply
+          .code(201)
+          .send({ token: created.token, url: `/s/${created.token}` });
       },
     );
 
@@ -233,7 +263,10 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
       }
       const row = await shareStore.findShareByToken(token);
       if (row === null || !isLive(row, Date.now())) {
-        await shareNotFound(reply, "Share link is unknown, revoked, or expired");
+        await shareNotFound(
+          reply,
+          "Share link is unknown, revoked, or expired",
+        );
         return;
       }
       await reply.code(200).send({
@@ -252,7 +285,10 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
         const userId = request.authUserId;
         if (userId === undefined) {
           await reply.code(401).send({
-            error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
           });
           return;
         }
@@ -264,10 +300,15 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
         }
         const revoked = await shareStore.revokeShare(token, userId);
         if (revoked === null || revoked.revokedAtMs === null) {
-          await shareNotFound(reply, "Share link is unknown, revoked, or expired");
+          await shareNotFound(
+            reply,
+            "Share link is unknown, revoked, or expired",
+          );
           return;
         }
-        await reply.code(200).send({ ok: true, revokedAt: toIso(revoked.revokedAtMs) });
+        await reply
+          .code(200)
+          .send({ ok: true, revokedAt: toIso(revoked.revokedAtMs) });
       },
     );
   };
@@ -276,20 +317,28 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
 // GET /s/:token — public read-only snapshot page (no auth by design).
 export function sharePageRoutes(shareStore: ShareStore) {
   return async function (app: FastifyInstance): Promise<void> {
-    app.get<{ Params: { token: string } }>("/s/:token", async (request, reply) => {
-      const token = request.params.token;
-      const row = await shareStore.findShareByToken(token);
-      if (row === null || !isLive(row, Date.now())) {
+    app.get<{ Params: { token: string } }>(
+      "/s/:token",
+      async (request, reply) => {
+        const token = request.params.token;
+        const row = await shareStore.findShareByToken(token);
+        if (row === null || !isLive(row, Date.now())) {
+          await reply
+            .type("text/html")
+            .code(404)
+            .send(
+              sharePage(
+                "Link unavailable",
+                "<h1>This link is unavailable</h1>",
+              ),
+            );
+          return;
+        }
         await reply
           .type("text/html")
-          .code(404)
-          .send(sharePage("Link unavailable", "<h1>This link is unavailable</h1>"));
-        return;
-      }
-      await reply
-        .type("text/html")
-        .code(200)
-        .send(sharePage("Shared thread", renderSnapshotHtml(row.snapshotMd)));
-    });
+          .code(200)
+          .send(sharePage("Shared thread", renderSnapshotHtml(row.snapshotMd)));
+      },
+    );
   };
 }
