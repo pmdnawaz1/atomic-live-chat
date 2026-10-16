@@ -1,3 +1,4 @@
+import { planMultiHopQuery, retrieveGraphEvidence, MultiHopPlan } from './graph';
 /**
  * High-level memory recall for the pipeline: embed the standalone query
  * (cached) and run the store's hybrid FTS5+vector fusion. Returns ranked
@@ -39,4 +40,42 @@ export async function recallMemoryTexts(
   opts: RecallOptions
 ): Promise<string[]> {
   return (await recallMemories(db, embedder, opts)).map((c) => c.text);
+}
+
+export interface GraphAugmentedRecallResult {
+  chunks: RecalledChunk[];
+  plan: MultiHopPlan;
+  tripletContext: string[];
+}
+
+export async function recallGraphAugmentedMemories(
+  db: MemoryDb,
+  embedder: Embedder,
+  opts: RecallOptions
+): Promise<GraphAugmentedRecallResult> {
+  if (embedder.dim !== db.vectorDim) {
+    throw new Error(`Embedder dim ${embedder.dim} does not match store dim ${db.vectorDim}`);
+  }
+
+  const plan = planMultiHopQuery(opts.query);
+  const evidence = retrieveGraphEvidence(db, plan, opts.limit ?? 10);
+  const vec = await cachedEmbed(db, embedder, opts.query, opts.now);
+
+  const baseChunks = db.recall({
+    text: opts.query,
+    vec,
+    limit: opts.limit ?? 5,
+    kinds: opts.kinds,
+    now: opts.now,
+  });
+
+  const tripletContext = evidence.triplets.map(
+    (t) => `(${t.subject}) - [${t.predicate}] -> (${t.object})`
+  );
+
+  return {
+    chunks: baseChunks,
+    plan,
+    tripletContext,
+  };
 }

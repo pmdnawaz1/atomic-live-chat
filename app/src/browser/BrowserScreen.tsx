@@ -1,25 +1,17 @@
 import React, { useRef, useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { WebView, WebViewNavigation, WebViewProps } from 'react-native-webview';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme';
 import { useOffline } from '../network/useOffline';
 import { Icon, IconButton } from '../ui/Icon';
 import { Sheet, ListGroup, ListRow } from '../ui/Sheet';
+import { fetchPageText } from '../search/readability';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
-// react-native-webview 14.x types WebView as a plain FunctionComponent
-// without RefAttributes, which React 19's/TS's JSX ref checking rejects
-// outright (every prop, not just ref, resolves to `never`). Recast it as a
-// ref-accepting component so we can still call goBack/goForward/reload.
 const WebViewWithRef = WebView as unknown as React.ComponentType<
   WebViewProps & { ref?: React.Ref<WebViewInstance> }
 >;
@@ -45,7 +37,6 @@ function normalizeUrl(input: string): string {
   const trimmed = input.trim();
   if (!trimmed) return HOME_URL;
   if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  // Looks like a domain (has a dot, no spaces) -> treat as a URL, else search.
   if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(trimmed)) return `https://${trimmed}`;
   return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
 }
@@ -64,12 +55,10 @@ export default function BrowserScreen() {
   const offline = useOffline();
   const route = useRoute<RouteProp<RootStackParamList, 'Browser'>>();
   const webviewRef = useRef<WebViewInstance>(null);
-  const navigation = useNavigation();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const insets = useSafeAreaInsets();
   const [tabsOpen, setTabsOpen] = useState(false);
 
-  // Deep links from chat (citations, search results) arrive as route params.
-  // The screen is pushed fresh for each link, so the first tab starts there.
   const incomingUrl = route.params?.url;
   const [tabs, setTabs] = useState<Tab[]>(() => [{ id: newTabId(), url: incomingUrl ?? HOME_URL }]);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -81,8 +70,6 @@ export default function BrowserScreen() {
   const activeTab = tabs.find((t) => t.id === (activeId ?? tabs[0]?.id)) ?? tabs[0]!;
   const currentUrl = activeTab.url;
 
-  // A new link while the browser is already open: reuse a pristine home tab,
-  // otherwise open a new one (state adjusted during render, not in an effect).
   const [handledUrl, setHandledUrl] = useState(incomingUrl);
   if (incomingUrl && incomingUrl !== handledUrl) {
     setHandledUrl(incomingUrl);
@@ -95,6 +82,21 @@ export default function BrowserScreen() {
     }
     setAddressInput(incomingUrl);
   }
+
+  const sendTabToChat = async (targetUrl: string) => {
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    const label = shortLabel(targetUrl);
+    let block = `Browser page reference — ${label} (${targetUrl})`;
+    try {
+      const text = await fetchPageText(targetUrl, 2000);
+      if (text) {
+        block = `Saved page context from browser — ${label} (${targetUrl}):\n${text}`;
+      }
+    } catch {
+      // Fallback to title and URL
+    }
+    navigation.navigate('Chat', { pendingContext: { label, block } });
+  };
 
   const navigate = () => {
     const target = normalizeUrl(addressInput);
@@ -170,6 +172,13 @@ export default function BrowserScreen() {
             placeholderTextColor={theme.textFaint}
           />
         </View>
+
+        <IconButton
+          name="chatbubble-ellipses-outline"
+          size={20}
+          label="Send tab to chat context"
+          onPress={() => void sendTabToChat(currentUrl)}
+        />
         <IconButton
           name={loading ? 'close' : 'refresh'}
           size={20}
@@ -187,8 +196,6 @@ export default function BrowserScreen() {
           </Text>
         </View>
       ) : (
-        // Only the active tab mounts a WebView — inactive tabs keep just their
-        // URL, so we never pay N WebView init costs (see GAPS performance).
         <WebViewWithRef
           key={activeTab.id}
           ref={webviewRef}
@@ -248,13 +255,25 @@ export default function BrowserScreen() {
                 setTabsOpen(false);
               }}
               right={
-                <IconButton
-                  name="close"
-                  size={18}
-                  label={`Close tab ${shortLabel(t.url)}`}
-                  color={theme.textMuted}
-                  onPress={() => closeTab(t.id)}
-                />
+                <View style={styles.tabActions}>
+                  <IconButton
+                    name="chatbubble-ellipses-outline"
+                    size={18}
+                    label={`Send tab ${shortLabel(t.url)} to chat context`}
+                    color={theme.accent}
+                    onPress={() => {
+                      setTabsOpen(false);
+                      void sendTabToChat(t.url);
+                    }}
+                  />
+                  <IconButton
+                    name="close"
+                    size={18}
+                    label={`Close tab ${shortLabel(t.url)}`}
+                    color={theme.textMuted}
+                    onPress={() => closeTab(t.id)}
+                  />
+                </View>
               }
             />
           ))}
@@ -319,4 +338,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   tabsCountText: { fontSize: 12, fontWeight: '700' },
+  tabActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

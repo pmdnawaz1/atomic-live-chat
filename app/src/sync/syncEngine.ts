@@ -71,8 +71,10 @@ interface SyncMeta {
   settingsUpdatedAtMs: number;
   dirtySettings: boolean;
   dirtyThreadIds: string[];
+  dirtyThreadTombstones?: string[];
   threadTombstones: Tombstones;
   memoryTombstones: Tombstones;
+  dirtyMemoryTombstones?: string[];
   memoryBaselineIds: string[];
   dirtyMemory: boolean;
 }
@@ -83,8 +85,10 @@ function defaultMeta(): SyncMeta {
     settingsUpdatedAtMs: 0,
     dirtySettings: false,
     dirtyThreadIds: [],
+    dirtyThreadTombstones: [],
     threadTombstones: {},
     memoryTombstones: {},
+    dirtyMemoryTombstones: [],
     memoryBaselineIds: [],
     dirtyMemory: false,
   };
@@ -183,6 +187,11 @@ function subscribeToStores(): void {
       for (const id of prevThreads.keys()) {
         if (!next.has(id) && !(id in meta.threadTombstones)) {
           meta.threadTombstones[id] = toISO(Date.now());
+          const dirtyT = meta.dirtyThreadTombstones ?? [];
+          if (!dirtyT.includes(id)) {
+            dirtyT.push(id);
+            meta.dirtyThreadTombstones = dirtyT;
+          }
           meta.dirtyThreadIds = meta.dirtyThreadIds.filter((d) => d !== id);
           changed = true;
         }
@@ -213,6 +222,11 @@ function subscribeToStores(): void {
       for (const id of prevMemoryIds) {
         if (!ids.has(id) && !(id in meta.memoryTombstones)) {
           meta.memoryTombstones[id] = toISO(Date.now());
+          const dirtyM = meta.dirtyMemoryTombstones ?? [];
+          if (!dirtyM.includes(id)) {
+            dirtyM.push(id);
+            meta.dirtyMemoryTombstones = dirtyM;
+          }
           changed = true;
         }
       }
@@ -329,20 +343,23 @@ async function flush(): Promise<string> {
       const dirtyRows = meta.dirtyThreadIds
         .filter((id) => byId.has(id))
         .map((id) => buildThreadRow(byId.get(id) as ChatThread));
-      const tombstoneRows = Object.entries(meta.threadTombstones).map(([id, deletedAt]) =>
-        buildThreadTombstone(id, toMs(deletedAt))
-      );
+      const dirtyTombstoneIds = meta.dirtyThreadTombstones ?? Object.keys(meta.threadTombstones);
+      const tombstoneRows = dirtyTombstoneIds
+        .filter((id) => id in meta.threadTombstones)
+        .map((id) => buildThreadTombstone(id, toMs(meta.threadTombstones[id] as string)));
       if (dirtyRows.length > 0 || tombstoneRows.length > 0) {
         await apiPushThreads(baseUrl, accessToken, [...dirtyRows, ...tombstoneRows]);
         meta.dirtyThreadIds = [];
+        meta.dirtyThreadTombstones = [];
       }
 
       // 3. Push memory (current rows + tombstone rows).
-      if (meta.dirtyMemory) {
+      const dirtyMemTombstoneIds = meta.dirtyMemoryTombstones ?? Object.keys(meta.memoryTombstones);
+      if (meta.dirtyMemory || dirtyMemTombstoneIds.length > 0) {
         const notes = useMemoryStore.getState().pinnedNotes;
         const { rows, tombstoneRows } = buildMemoryRows(notes, now, meta.memoryBaselineIds);
-        const extraTombstones = Object.keys(meta.memoryTombstones)
-          .filter((id) => !tombstoneRows.some((r) => r.id === id))
+        const extraTombstones = dirtyMemTombstoneIds
+          .filter((id) => id in meta.memoryTombstones && !tombstoneRows.some((r) => r.id === id))
           .map((id) => ({
             id,
             content: '',
@@ -353,6 +370,7 @@ async function flush(): Promise<string> {
         await apiPushMemory(baseUrl, accessToken, [...rows, ...tombstoneRows, ...extraTombstones]);
         meta.memoryBaselineIds = rows.map((r) => r.id);
         meta.dirtyMemory = false;
+        meta.dirtyMemoryTombstones = [];
       }
 
       // 4. Pull and apply (LWW everywhere, tombstones win ties).
@@ -401,9 +419,24 @@ function applyPull(pull: PullResult, meta: SyncMeta): void {
     if (merged.deleteIds.length > 0 || merged.upsert.length > 0) {
       const doomed = new Set(merged.deleteIds);
       const replacements = new Map(merged.upsert.map((t) => [t.id, t]));
-      const next = local
-        .filter((t) => !doomed.has(t.id) && !replacements.has(t.id))
-        .concat(merged.upsert);
+      const next: ChatThread[] = [];
+      const updatedIds = new Set<string>();
+
+      for (const t of local) {
+        if (doomed.has(t.id)) continue;
+        if (replacements.has(t.id)) {
+          next.push(replacements.get(t.id)!);
+          updatedIds.add(t.id);
+        } else {
+          next.push(t);
+        }
+      }
+      for (const t of merged.upsert) {
+        if (!updatedIds.has(t.id)) {
+          next.push(t);
+        }
+      }
+
       const activeId = useChatStore.getState().activeThreadId;
       useChatStore.setState({
         threads: next,

@@ -7,7 +7,7 @@ import {
   needsLiveGrounding,
 } from './grounding';
 import { parseBingHtml } from './bing';
-import { duckDuckGoProvider } from './duckduckgo';
+import { duckDuckGoProvider, parseDuckDuckGoHtml } from './duckduckgo';
 import { stripInvisible } from './readability';
 import { MemoryDb } from '../memory/store';
 import { openTestDriver } from '../memory/__testutil__/betterSqlite3Driver';
@@ -94,6 +94,51 @@ describe('parseBingHtml', () => {
         snippet: 'The 256GB iPhone 17 is priced at Rs 82,900.',
       },
     ]);
+  });
+});
+
+describe('parseDuckDuckGoHtml', () => {
+  it('parses titles and snippets closed by non-anchor tags without over-matching', () => {
+    const html =
+      '<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage1">Title 1</a>' +
+      '<td class="result__snippet">Snippet 1 details</td></div>' +
+      '<div><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fpage2">Title 2</a>' +
+      '<div class="result__snippet">Snippet 2 details</div></div>';
+    const results = parseDuckDuckGoHtml(html);
+    expect(results).toHaveLength(2);
+    expect(results[0]).toEqual({
+      title: 'Title 1',
+      url: 'https://example.com/page1',
+      snippet: 'Snippet 1 details',
+    });
+    expect(results[1]).toEqual({
+      title: 'Title 2',
+      url: 'https://example.com/page2',
+      snippet: 'Snippet 2 details',
+    });
+  });
+
+  it('parses result blocks correctly even when snippets are missing or inside web-result containers', () => {
+    const html =
+      '<div class="web-result">' +
+      '<a class="result__a" href="https://example.com/block1">Block Title 1</a>' +
+      '<p class="result__snippet">Block Snippet 1</p>' +
+      '</div>' +
+      '<div class="web-result">' +
+      '<a class="result__a" href="https://example.com/block2">Block Title 2</a>' +
+      '</div>';
+    const results = parseDuckDuckGoHtml(html);
+    expect(results).toHaveLength(2);
+    expect(results[0]).toEqual({
+      title: 'Block Title 1',
+      url: 'https://example.com/block1',
+      snippet: 'Block Snippet 1',
+    });
+    expect(results[1]).toEqual({
+      title: 'Block Title 2',
+      url: 'https://example.com/block2',
+      snippet: '',
+    });
   });
 });
 
@@ -295,5 +340,21 @@ describe('buildGroundingContext with memory deps', () => {
     expect(hybrid.contextBlock).toContain('330 metres');
     expect(hybrid.results).toHaveLength(2);
     db.close();
+  });
+
+  it('handles provider search errors gracefully without throwing', async () => {
+    duckDuckGoProvider.search = async () => {
+      throw new Error('API key invalid or rate limited');
+    };
+    const res = await buildGroundingContext(
+      'How tall is Everest?',
+      'duckduckgo',
+      undefined,
+      1,
+      2000
+    );
+    expect(res.results).toEqual([]);
+    expect(res.contextBlock).toBe('');
+    expect(res.error).toBe('API key invalid or rate limited');
   });
 });

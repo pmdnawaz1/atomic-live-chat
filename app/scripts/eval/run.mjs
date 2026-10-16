@@ -55,14 +55,20 @@ function buildAppModules() {
         path.join(APP, 'node_modules/typescript/bin/tsc'),
         '--ignoreConfig',
         ...entries.map((e) => path.join(APP, e)),
-        '--outDir', BUILD,
-        '--rootDir', path.join(APP, 'src'),
-        '--module', 'commonjs',
-        '--target', 'es2022',
-        '--jsx', 'react-jsx',
+        '--outDir',
+        BUILD,
+        '--rootDir',
+        path.join(APP, 'src'),
+        '--module',
+        'commonjs',
+        '--target',
+        'es2022',
+        '--jsx',
+        'react-jsx',
         '--skipLibCheck',
         '--esModuleInterop',
-        '--types', 'node',
+        '--types',
+        'node',
       ],
       { cwd: APP, stdio: 'pipe' }
     );
@@ -136,8 +142,10 @@ const META_SOURCE = [
   /\b(the )?(search |web )?results (show|indicate|mention|suggest|highlight|confirm)/i,
   /source references|provided (information|sources|results|data)|\bmultiple (reliable )?(outlets|sources)\b/i,
 ];
-const DEFLECT = /\b(check|visit|see|refer to|look at|consult|head to)\b[^.\n]{0,25}\b(links?|sources?|websites?|sites?|outlets?)\b/i;
-const DEFLECT_MORE = /you can find more (details|info|information)|(check|visit) (the )?(official|their) (website|site)/i;
+const DEFLECT =
+  /\b(check|visit|see|refer to|look at|consult|head to)\b[^.\n]{0,25}\b(links?|sources?|websites?|sites?|outlets?)\b/i;
+const DEFLECT_MORE =
+  /you can find more (details|info|information)|(check|visit) (the )?(official|their) (website|site)/i;
 const HEDGE_OPENERS =
   /^(the )?(latest|recent) (information|news|updates?)\b|^based on\b|^according to\b|^here (is|are) (the|some) (information|results)|^(sure|certainly|of course)[,!.]|^as an ai\b/i;
 
@@ -151,16 +159,33 @@ function grade(c, reply, context) {
   const firstLine = (lines.find((l) => l.trim()) ?? '').replace(/^#+\s*/, '').trim();
 
   add('length', reply.length > 15 && reply.length < 2200, `length ${reply.length}`);
-  add('starts with the answer', !HEDGE_OPENERS.test(firstLine), `opens with "${firstLine.slice(0, 60)}"`);
-  add('no source narration', !META_SOURCE.some((r) => r.test(reply)), 'talks about the sources instead of the facts');
-  add('no "check the links"', !DEFLECT.test(reply) && !DEFLECT_MORE.test(reply), 'deflects to links/sources');
-  add('no template leak', !/<(one|name|[a-z]+ [a-z]+)[^>]*>/i.test(reply), 'copied a <placeholder>');
+  add(
+    'starts with the answer',
+    !HEDGE_OPENERS.test(firstLine),
+    `opens with "${firstLine.slice(0, 60)}"`
+  );
+  add(
+    'no source narration',
+    !META_SOURCE.some((r) => r.test(reply)),
+    'talks about the sources instead of the facts'
+  );
+  add(
+    'no "check the links"',
+    !DEFLECT.test(reply) && !DEFLECT_MORE.test(reply),
+    'deflects to links/sources'
+  );
+  add(
+    'no template leak',
+    !/<(one|name|[a-z]+ [a-z]+)[^>]*>/i.test(reply),
+    'copied a <placeholder>'
+  );
   add(
     'no example copied',
     /mountain|everest/i.test(c.question) || !/everest|kangchenjunga|\bK2\b/i.test(reply),
     'copied the format example'
   );
-  if (c.expect?.maxChars) add('short enough', reply.length <= c.expect.maxChars, `${reply.length} chars`);
+  if (c.expect?.maxChars)
+    add('short enough', reply.length <= c.expect.maxChars, `${reply.length} chars`);
 
   if (c.web) {
     add('cites sources [n]', /\[\d+\]/.test(reply), 'no [n] citation');
@@ -175,7 +200,9 @@ function grade(c, reply, context) {
     const invented = named.filter((n) => !ctx.includes(norm(n)));
     add('names come from results', invented.length === 0, `not in results: ${invented.join('; ')}`);
     if (c.expect?.number) {
-      const nums = (reply.match(/\d[\d,]*(\.\d+)?/g) ?? []).filter((n) => n.replace(/\D/g, '').length >= 2);
+      const nums = (reply.match(/\d[\d,]*(\.\d+)?/g) ?? []).filter(
+        (n) => n.replace(/\D/g, '').length >= 2
+      );
       const ctxDigits = context.replace(/,/g, '');
       add(
         'figures come from results',
@@ -197,7 +224,8 @@ function grade(c, reply, context) {
     'has a sources/bracket filler line'
   );
 
-  if (c.expect?.list) add('formatted as a list', listLines.length >= 3, `${listLines.length} list lines`);
+  if (c.expect?.list)
+    add('formatted as a list', listLines.length >= 3, `${listLines.length} list lines`);
   if (c.expect?.rich) {
     const structure = listLines.length >= 2 || /^#{1,3} \S/m.test(reply) || /^\|.+\|$/m.test(reply);
     add('rich formatting', structure && /\*\*[^*]+\*\*/.test(reply), 'no headings/lists/bold');
@@ -253,9 +281,13 @@ async function main() {
 
   const overall = rows.reduce((n, r) => n + r.score, 0) / rows.length;
   const failCounts = {};
-  for (const r of rows) for (const x of r.checks) if (!x.pass) failCounts[x.name] = (failCounts[x.name] ?? 0) + 1;
-  console.log(`\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temperature}, ${rows.length} replies)`);
-  for (const [k, v] of Object.entries(failCounts).sort((a, b) => b[1] - a[1])) console.log(`  ${v}× ${k}`);
+  for (const r of rows)
+    for (const x of r.checks) if (!x.pass) failCounts[x.name] = (failCounts[x.name] ?? 0) + 1;
+  console.log(
+    `\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temperature}, ${rows.length} replies)`
+  );
+  for (const [k, v] of Object.entries(failCounts).sort((a, b) => b[1] - a[1]))
+    console.log(`  ${v}× ${k}`);
 
   // Report.
   fs.mkdirSync(REPORTS, { recursive: true });
@@ -269,7 +301,12 @@ async function main() {
     `|---|---|---|---|`,
     ...rows.map(
       (r) =>
-        `| ${r.c.id}${runs > 1 ? ` #${r.run}` : ''} | ${(r.score * 100).toFixed(0)}% | ${r.checks.filter((x) => !x.pass).map((x) => `${x.name} (${x.why})`).join('<br>') || '—'} | ${(r.ms / 1000).toFixed(1)}s |`
+        `| ${r.c.id}${runs > 1 ? ` #${r.run}` : ''} | ${(r.score * 100).toFixed(0)}% | ${
+          r.checks
+            .filter((x) => !x.pass)
+            .map((x) => `${x.name} (${x.why})`)
+            .join('<br>') || '—'
+        } | ${(r.ms / 1000).toFixed(1)}s |`
     ),
     ``,
     ...rows.flatMap((r) => [
@@ -294,7 +331,23 @@ async function main() {
   fs.writeFileSync(path.join(REPORTS, 'latest.md'), md);
   fs.writeFileSync(
     path.join(REPORTS, 'latest.json'),
-    JSON.stringify({ stamp, temperature, overall, rows: rows.map(({ c, run, reply, score, checks, ms }) => ({ id: c.id, run, score, checks, ms, reply })) }, null, 2)
+    JSON.stringify(
+      {
+        stamp,
+        temperature,
+        overall,
+        rows: rows.map(({ c, run, reply, score, checks, ms }) => ({
+          id: c.id,
+          run,
+          score,
+          checks,
+          ms,
+          reply,
+        })),
+      },
+      null,
+      2
+    )
   );
   console.log(`\nReport: ${path.relative(APP, path.join(REPORTS, 'latest.md'))}`);
 }

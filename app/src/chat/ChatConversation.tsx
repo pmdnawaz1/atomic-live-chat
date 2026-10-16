@@ -18,16 +18,18 @@ interface HostProps {
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
+  initialPendingContext?: { label: string; block: string };
   onCompactDone: () => void;
   onRebuildSession: (request: SessionRequest) => void;
 }
 
 /** Builtin path: ExecuTorch session owned by this host, recreated per remount. */
-function BuiltinHost({ thread, seed, ...rest }: HostProps) {
+function BuiltinHost({ thread, seed, initialPendingContext, ...rest }: HostProps) {
   const session = useBuiltinAssistant(thread.modelId, thread.personaId, seed);
   return (
     <AssistantSession
       threadId={thread.id}
+      initialPendingContext={initialPendingContext}
       personaId={thread.personaId}
       modelId={thread.modelId}
       session={session}
@@ -37,7 +39,7 @@ function BuiltinHost({ thread, seed, ...rest }: HostProps) {
 }
 
 /** Fallback path: user-registered local GGUF via llama.rn. */
-function LlamaHost({ thread, seed, ...rest }: HostProps) {
+function LlamaHost({ thread, seed, initialPendingContext, ...rest }: HostProps) {
   const custom = useSettingsStore((s) => s.customModels.find((m) => m.id === thread.modelId));
   const persona = PERSONAS[thread.personaId];
   const session = useLlamaAssistant(
@@ -49,6 +51,7 @@ function LlamaHost({ thread, seed, ...rest }: HostProps) {
   return (
     <AssistantSession
       threadId={thread.id}
+      initialPendingContext={initialPendingContext}
       personaId={thread.personaId}
       modelId={thread.modelId}
       session={session}
@@ -73,6 +76,7 @@ export default function ChatConversation({
   apiKey,
   offline,
   compactNonce,
+  initialPendingContext,
   onCompactDone,
 }: {
   threadId: string;
@@ -80,6 +84,7 @@ export default function ChatConversation({
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
+  initialPendingContext?: { label: string; block: string };
   onCompactDone: () => void;
 }) {
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
@@ -102,6 +107,7 @@ export default function ChatConversation({
     offline,
     compactNonce,
     onCompactDone,
+    initialPendingContext,
     onRebuildSession,
     seed: request.seed,
     autoSend: request.autoSend,

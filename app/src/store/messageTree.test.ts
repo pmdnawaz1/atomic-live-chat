@@ -108,6 +108,12 @@ describe('makeTitle', () => {
     expect(makeTitle('First line\nSecond line')).toBe('First line');
   });
 
+  it('strips markdown prefixes and capitalizes first letter', () => {
+    expect(makeTitle('# hello world')).toBe('Hello world');
+    expect(makeTitle('> quote text')).toBe('Quote text');
+    expect(makeTitle('/summarize the meeting')).toBe('Summarize the meeting');
+  });
+
   it('cuts long titles at a word boundary with an ellipsis', () => {
     expect(makeTitle('This is a fairly long first message that keeps going past the limit')).toBe(
       'This is a fairly long first message that…'

@@ -42,6 +42,57 @@ function resolveRedirectUrl(href: string): string {
  * zero-setup default; users who hit reliability issues can add their own
  * Brave/Tavily key in Settings instead.
  */
+export function parseDuckDuckGoHtml(html: string): SearchResult[] {
+  // First, try extracting results block by block to ensure title, URL, and snippet match up.
+  const blockRe =
+    /<(?:div|tr|li|article)[^>]*class="[^"]*(?:result|links_main|web-result)[^"]*"[\s\S]*?<\/(?:div|tr|li|article)>/gi;
+  const blockTitles: SearchResult[] = [];
+
+  let blockMatch: RegExpExecArray | null;
+  while ((blockMatch = blockRe.exec(html)) !== null) {
+    const blockHtml = blockMatch[0];
+    const linkMatch =
+      /href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(blockHtml) ??
+      /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i.exec(blockHtml);
+    if (!linkMatch) continue;
+
+    const url = resolveRedirectUrl(linkMatch[1]!);
+    const title = stripTags(linkMatch[2]!);
+    if (!url || !title) continue;
+
+    const snippetMatch =
+      /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td|div|span|p)>/i.exec(blockHtml) ??
+      /class="[^"]*snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|td|div|span|p)>/i.exec(blockHtml);
+    const snippet = snippetMatch ? stripTags(snippetMatch[1]!) : '';
+
+    blockTitles.push({ title, url, snippet });
+  }
+
+  if (blockTitles.length > 0) {
+    return blockTitles.slice(0, 8);
+  }
+
+  // Fallback for non-standard or flat HTML structures (e.g. minimal unit tests)
+  const titleRe = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+  const snippetRe = /class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|td|div|span|p)>/g;
+
+  const titles: { url: string; title: string }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = titleRe.exec(html)) !== null) {
+    titles.push({ url: resolveRedirectUrl(m[1]!), title: stripTags(m[2]!) });
+  }
+
+  const snippets: string[] = [];
+  while ((m = snippetRe.exec(html)) !== null) {
+    snippets.push(stripTags(m[1]!));
+  }
+
+  return titles
+    .map((t, i) => ({ title: t.title, url: t.url, snippet: snippets[i] ?? '' }))
+    .filter((r) => r.title && r.url)
+    .slice(0, 8);
+}
+
 async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
   const response = await fetchWithTimeout(`${ENDPOINT}?q=${encodeURIComponent(query)}`, {
     method: 'GET',
@@ -59,25 +110,7 @@ async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
   }
 
   const html = await response.text();
-
-  const titleRe = /class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-  const snippetRe = /class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
-
-  const titles: { url: string; title: string }[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = titleRe.exec(html)) !== null) {
-    titles.push({ url: resolveRedirectUrl(m[1]!), title: stripTags(m[2]!) });
-  }
-
-  const snippets: string[] = [];
-  while ((m = snippetRe.exec(html)) !== null) {
-    snippets.push(stripTags(m[1]!));
-  }
-
-  return titles
-    .map((t, i) => ({ title: t.title, url: t.url, snippet: snippets[i] ?? '' }))
-    .filter((r) => r.title && r.url)
-    .slice(0, 8);
+  return parseDuckDuckGoHtml(html);
 }
 
 /**

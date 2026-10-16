@@ -21,9 +21,7 @@
     "web": true,
     "expect": {
       "short": true,
-      "mentions": [
-        "Verstappen"
-      ]
+      "mentions": ["Verstappen"]
     }
   },
   {

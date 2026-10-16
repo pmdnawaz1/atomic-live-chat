@@ -21,6 +21,8 @@ import { IconButton, type IconName } from '../ui/Icon';
 import type { Appearance } from '../store/settingsStore';
 import { applyBackup, BackupError, exportEverything, pickBackupFile } from '../backup';
 import { PRIVACY_POLICY_URL } from '../config';
+import { clearTurnTraces, getTurnTraces } from '../logging/traceLogger';
+import TraceSheet from '../chat/TraceSheet';
 
 import type { RootStackParamList } from '../navigation/RootNavigator';
 
@@ -100,6 +102,7 @@ export default function SettingsScreen() {
   const syncStatus = useSyncStore((s) => s.status);
   const lastSyncedAtMs = useSyncStore((s) => s.lastSyncedAtMs);
   const [deleting, setDeleting] = useState(false);
+  const [traceVisible, setTraceVisible] = useState(false);
 
   const confirmDeleteAccount = () => {
     Alert.alert(
@@ -344,6 +347,30 @@ export default function SettingsScreen() {
           </ListGroup>
         ) : null}
 
+        <ListGroup
+          title="Diagnostics & Traces"
+          footer="Execution traces log step-by-step pipeline timing, search grounding, token budgets, and memory recall for every turn."
+        >
+          <ListRow
+            icon="analytics-outline"
+            title="Pipeline execution traces"
+            subtitle={`${getTurnTraces().length} turn trace(s) recorded`}
+            chevron
+            onPress={() => setTraceVisible(true)}
+          />
+          {getTurnTraces().length > 0 ? (
+            <ListRow
+              icon="trash-outline"
+              title="Clear execution traces"
+              destructive
+              onPress={() => {
+                clearTurnTraces();
+                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+              }}
+            />
+          ) : null}
+        </ListGroup>
+
         <ListGroup title="Appearance">
           {APPEARANCE_OPTIONS.map((o) => (
             <ListRow
@@ -426,6 +453,11 @@ export default function SettingsScreen() {
           </ListGroup>
         ) : null}
       </ScrollView>
+      <TraceSheet
+        visible={traceVisible}
+        allTraces={getTurnTraces()}
+        onClose={() => setTraceVisible(false)}
+      />
     </SafeAreaView>
   );
 }

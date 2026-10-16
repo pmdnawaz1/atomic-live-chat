@@ -20,19 +20,19 @@ Every error response (including the implemented 404 handler) has this shape:
 
 Error codes used by this API:
 
-| Code | HTTP | Meaning |
-| ---- | ---- | ------- |
-| `VALIDATION` | 400 | Malformed body / failed schema validation |
-| `API_KEYS_FORBIDDEN` | 400 | Payload contained a forbidden `apiKeys` key |
-| `UNAUTHORIZED` | 401 | Missing, expired, or invalid access token |
-| `INVALID_CREDENTIALS` | 401 | Wrong email/password (generic, no user enumeration) |
-| `INVALID_REFRESH` | 401 | Unknown, expired, or revoked refresh token |
-| `REFRESH_REUSED` | 401 | Refresh token reuse detected; whole token family revoked |
-| `ACCOUNT_LOCKED` | 423 | Too many failed logins; retry after `retryAfterSeconds` |
-| `NOT_FOUND` | 404 | Unknown route or row |
-| `SHARE_NOT_FOUND` | 404 | Share token unknown, revoked, or expired |
-| `RATE_LIMITED` | 429 | Auth-endpoint rate limit exceeded |
-| `INTERNAL` | 500 | Unexpected server error |
+| Code                  | HTTP | Meaning                                                  |
+| --------------------- | ---- | -------------------------------------------------------- |
+| `VALIDATION`          | 400  | Malformed body / failed schema validation                |
+| `API_KEYS_FORBIDDEN`  | 400  | Payload contained a forbidden `apiKeys` key              |
+| `UNAUTHORIZED`        | 401  | Missing, expired, or invalid access token                |
+| `INVALID_CREDENTIALS` | 401  | Wrong email/password (generic, no user enumeration)      |
+| `INVALID_REFRESH`     | 401  | Unknown, expired, or revoked refresh token               |
+| `REFRESH_REUSED`      | 401  | Refresh token reuse detected; whole token family revoked |
+| `ACCOUNT_LOCKED`      | 423  | Too many failed logins; retry after `retryAfterSeconds`  |
+| `NOT_FOUND`           | 404  | Unknown route or row                                     |
+| `SHARE_NOT_FOUND`     | 404  | Share token unknown, revoked, or expired                 |
+| `RATE_LIMITED`        | 429  | Auth-endpoint rate limit exceeded                        |
+| `INTERNAL`            | 500  | Unexpected server error                                  |
 
 ## Routes
 
@@ -133,8 +133,18 @@ request body containing an `apiKeys` key anywhere is rejected with
   ```json
   {
     "settings": { "payload": {}, "updatedAt": "..." },
-    "memoryNotes": [{ "id": "...", "content": "...", "pinned": false, "updatedAt": "...", "deletedAt": null }],
-    "threads": [{ "id": "...", "payload": {}, "updatedAt": "...", "deletedAt": null }],
+    "memoryNotes": [
+      {
+        "id": "...",
+        "content": "...",
+        "pinned": false,
+        "updatedAt": "...",
+        "deletedAt": null
+      }
+    ],
+    "threads": [
+      { "id": "...", "payload": {}, "updatedAt": "...", "deletedAt": null }
+    ],
     "serverTime": "..."
   }
   ```

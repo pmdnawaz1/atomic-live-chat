@@ -88,23 +88,34 @@ export function accountRoutes(store: AuthStore) {
         const userId = request.authUserId;
         if (userId === undefined) {
           await reply.code(401).send({
-            error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
           });
           return;
         }
         const purged = await store.purgeUser(userId);
         if (!purged) {
           await reply.code(401).send({
-            error: { code: "UNAUTHORIZED", message: "Missing, expired, or invalid access token" },
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
           });
           return;
         }
-        await reply.code(200).send({ ok: true, purgedAt: new Date().toISOString() });
+        await reply
+          .code(200)
+          .send({ ok: true, purgedAt: new Date().toISOString() });
       },
     );
 
-    app.get("/delete-account", async (_request: FastifyRequest, reply: FastifyReply) => {
-      await reply.type("text/html").code(200).send(DELETE_PAGE_HTML);
-    });
+    app.get(
+      "/delete-account",
+      async (_request: FastifyRequest, reply: FastifyReply) => {
+        await reply.type("text/html").code(200).send(DELETE_PAGE_HTML);
+      },
+    );
   };
 }

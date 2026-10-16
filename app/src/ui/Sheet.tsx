@@ -103,7 +103,9 @@ export function ListGroup({
           </View>
         ))}
       </View>
-      {footer ? <Text style={[styles.groupFooter, { color: theme.textFaint }]}>{footer}</Text> : null}
+      {footer ? (
+        <Text style={[styles.groupFooter, { color: theme.textFaint }]}>{footer}</Text>
+      ) : null}
     </View>
   );
 }

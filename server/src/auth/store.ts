@@ -92,7 +92,10 @@ export class PgAuthStore implements AuthStore {
     this.pool = new Pool({ connectionString: databaseUrl });
   }
 
-  async createUser(email: string, passwordHash: string): Promise<UserRecord | null> {
+  async createUser(
+    email: string,
+    passwordHash: string,
+  ): Promise<UserRecord | null> {
     const res = await this.pool.query<UserRow>(
       `INSERT INTO users (email, password_hash) VALUES ($1, $2)
        ON CONFLICT (email) DO NOTHING
@@ -165,8 +168,14 @@ export class PgAuthStore implements AuthStore {
     await this.pool.query(`DELETE FROM refresh_tokens WHERE id = $1`, [id]);
   }
 
-  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
-    await this.pool.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [userId, passwordHash]);
+  async updatePasswordHash(
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
+    await this.pool.query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [
+      userId,
+      passwordHash,
+    ]);
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
@@ -191,12 +200,22 @@ export class PgAuthStore implements AuthStore {
       // Mark, then remove every row owned by the user. Foreign keys also
       // carry ON DELETE CASCADE; the explicit deletes keep this correct
       // even if cascade rules ever change.
-      await client.query(`UPDATE users SET deleted_at = now() WHERE id = $1`, [userId]);
-      await client.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM sync_settings WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM memory_notes WHERE user_id = $1`, [userId]);
+      await client.query(`UPDATE users SET deleted_at = now() WHERE id = $1`, [
+        userId,
+      ]);
+      await client.query(`DELETE FROM refresh_tokens WHERE user_id = $1`, [
+        userId,
+      ]);
+      await client.query(`DELETE FROM sync_settings WHERE user_id = $1`, [
+        userId,
+      ]);
+      await client.query(`DELETE FROM memory_notes WHERE user_id = $1`, [
+        userId,
+      ]);
       await client.query(`DELETE FROM threads WHERE user_id = $1`, [userId]);
-      await client.query(`DELETE FROM share_links WHERE user_id = $1`, [userId]);
+      await client.query(`DELETE FROM share_links WHERE user_id = $1`, [
+        userId,
+      ]);
       await client.query(`DELETE FROM users WHERE id = $1`, [userId]);
       await client.query("COMMIT");
       return true;
@@ -214,7 +233,10 @@ export class MemoryAuthStore implements AuthStore {
   private readonly usersByEmail = new Map<string, string>();
   private readonly refreshByHash = new Map<string, RefreshRecord>();
 
-  async createUser(email: string, passwordHash: string): Promise<UserRecord | null> {
+  async createUser(
+    email: string,
+    passwordHash: string,
+  ): Promise<UserRecord | null> {
     if (this.usersByEmail.has(email)) {
       return null;
     }
@@ -283,7 +305,10 @@ export class MemoryAuthStore implements AuthStore {
     }
   }
 
-  async updatePasswordHash(userId: string, passwordHash: string): Promise<void> {
+  async updatePasswordHash(
+    userId: string,
+    passwordHash: string,
+  ): Promise<void> {
     const user = this.users.get(userId);
     if (user !== undefined) {
       this.users.set(userId, { ...user, passwordHash });

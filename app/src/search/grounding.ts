@@ -66,6 +66,8 @@ export interface GroundingContext {
   contextBlock: string;
   /** True when served from an expired cache row (offline / airplane mode): the UI must label it stale. */
   stale: boolean;
+  /** Error message if search/fetch failed gracefully. */
+  error?: string;
 }
 
 /** Optional pipeline wiring: without a db the search runs uncached, without an embedder ranking is keyword-only. */
@@ -118,20 +120,24 @@ export async function buildGroundingContext(
 ): Promise<GroundingContext> {
   const provider = SEARCH_PROVIDERS[providerId];
   const searchQuery = cleanSearchQuery(query);
-  let all: SearchResult[];
+  let all: SearchResult[] = [];
   let stale = false;
-  if (deps.db) {
-    const hit = await cachedProviderSearch({
-      db: deps.db,
-      query: searchQuery,
-      intent: 'web_search',
-      search: () => provider.search(searchQuery, apiKey),
-      offline: deps.offline,
-    });
-    all = hit.results;
-    stale = hit.stale;
-  } else {
-    all = await provider.search(searchQuery, apiKey);
+  try {
+    if (deps.db) {
+      const hit = await cachedProviderSearch({
+        db: deps.db,
+        query: searchQuery,
+        intent: 'web_search',
+        search: () => provider.search(searchQuery, apiKey),
+        offline: deps.offline,
+      });
+      all = hit.results;
+      stale = hit.stale;
+    } else {
+      all = await provider.search(searchQuery, apiKey);
+    }
+  } catch (e) {
+    return { results: [], contextBlock: '', stale: false, error: (e as Error).message };
   }
   const sources = all.filter((r) => !isAd(r)).slice(0, MAX_SOURCES);
   if (sources.length === 0) return { results: [], contextBlock: '', stale };

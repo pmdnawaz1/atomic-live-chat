@@ -6,15 +6,18 @@
  */
 const CONTROL_TOKEN = /<\|[a-z_]+\|>|<\/?(start_of_turn|end_of_turn|bos|eos|s)>/gi;
 const LEADING_ROLE = /^\s*(assistant|model)\s*\n/i;
+const MEMORY_DIRECTIVE_RE =
+  /\[(?:MEMORY_UPDATE|MEMORY_DELETE|extract_user_fact|delete_invalid_fact):\s*[^\]]+\]|core_memory_(?:append|delete)\s*\([^)]+\)/gi;
 
 export function sanitizeModelText(text: string): string {
   if (!text) return text;
-  const stripped = text.replace(CONTROL_TOKEN, '');
+  const stripped = text.replace(CONTROL_TOKEN, '').replace(MEMORY_DIRECTIVE_RE, '');
   return stripped.replace(LEADING_ROLE, '').replace(/^\s+/, '');
 }
 
 /** "Sure! " / "Certainly, " style openers small models add despite instructions. */
-const FILLER_OPENER = /^(sure|certainly|of course|absolutely|great question|good question)\s*[!,.]\s*/i;
+const FILLER_OPENER =
+  /^(sure|certainly|of course|absolutely|great question|good question)\s*[!,.]\s*/i;
 
 /** "Hello! …" in front of a real answer (kept when the whole reply is a greeting). */
 const GREETING_OPENER = /^(hello|hi|hey)( there)?\s*[!,.]\s*/i;
@@ -51,9 +54,7 @@ function dropMetaSentences(line: string): string {
 export function cleanAssistantReply(text: string): string {
   let out = sanitizeModelText(text);
   if (!out) return out;
-  const opener =
-    out.match(FILLER_OPENER) ??
-    (out.length > 120 ? out.match(GREETING_OPENER) : null);
+  const opener = out.match(FILLER_OPENER) ?? (out.length > 120 ? out.match(GREETING_OPENER) : null);
   if (opener && out.length > opener[0].length) {
     out = out.slice(opener[0].length);
     out = out.charAt(0).toUpperCase() + out.slice(1);

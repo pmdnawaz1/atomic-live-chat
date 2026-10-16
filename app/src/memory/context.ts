@@ -85,7 +85,16 @@ export function buildContext(input: ContextInput): ContextOutput {
   let summary = input.summary;
   let memories = [...input.memories];
   let webBlock = input.webBlock;
-  let pinnedFacts = [...input.pinnedFacts];
+  let pinnedFacts = Array.from(new Set(input.pinnedFacts)).sort();
+
+  // Cap pinned facts to system budget slot up front so they don't consume web/memory budgets
+  const sysTokens = estimateTokens(input.systemPrompt);
+  const factsCap = Math.max(128, budgets.system - sysTokens);
+  let factsTokens = pinnedFacts.reduce((n, f) => n + estimateTokens(f) + 1, 0);
+  while (factsTokens > factsCap && pinnedFacts.length > 0) {
+    pinnedFacts.pop();
+    factsTokens = pinnedFacts.reduce((n, f) => n + estimateTokens(f) + 1, 0);
+  }
 
   const total = () =>
     estimateTokens(input.systemPrompt) +

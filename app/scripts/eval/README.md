@@ -54,11 +54,11 @@ in `cases.json`, run with `--refresh --only <id>`, then fix it until it passes.
 
 ## Log
 
-| change | score |
-|---|---|
-| baseline (temp 0.8, old prompt) | 79.1% |
-| temperature 0.3 | 82.7% |
-| style guide + reply cleanup + skeleton prompt | 82.4% (formatting fixed, web regressed: template copied) |
-| Bing fallback + relevance check, worked example instead of placeholders | 93.4% |
-| meta-sentence cleanup, small-talk steer | 96.0% |
-| greeting-opener cleanup, corrected F1 expectation | 96.2% |
+| change                                                                  | score                                                    |
+| ----------------------------------------------------------------------- | -------------------------------------------------------- |
+| baseline (temp 0.8, old prompt)                                         | 79.1%                                                    |
+| temperature 0.3                                                         | 82.7%                                                    |
+| style guide + reply cleanup + skeleton prompt                           | 82.4% (formatting fixed, web regressed: template copied) |
+| Bing fallback + relevance check, worked example instead of placeholders | 93.4%                                                    |
+| meta-sentence cleanup, small-talk steer                                 | 96.0%                                                    |
+| greeting-opener cleanup, corrected F1 expectation                       | 96.2%                                                    |

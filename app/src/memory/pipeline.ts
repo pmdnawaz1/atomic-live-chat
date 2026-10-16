@@ -1,3 +1,4 @@
+import { extractAndStoreGraph, planMultiHopQuery, retrieveGraphEvidence } from './graph';
 /**
  * Per-message pipeline glue (new-tech.md "Per-message pipeline"): the six
  * steps as composable functions with every external call injected, so
@@ -78,6 +79,14 @@ export async function planTurn(opts: {
     }
     try {
       facts = db.listFacts().map((f) => `${f.key}: ${f.value}`);
+      const plan = planMultiHopQuery(query);
+      const evidence = retrieveGraphEvidence(db, plan, limit);
+      if (evidence.triplets.length > 0) {
+        const graphFacts = evidence.triplets.map(
+          (t) => `[graph] ${t.subject} ${t.predicate} ${t.object}`
+        );
+        facts = [...facts, ...graphFacts];
+      }
     } catch {
       facts = [];
     }
@@ -221,19 +230,23 @@ export async function writeBackTurn(opts: {
   );
 
   try {
+    let chunkId: number | undefined;
     if (opts.embedder.dim === db.vectorDim) {
       const vec = await cachedEmbed(db, opts.embedder, opts.userText, now);
-      const chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
+      chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
       db.setChunkEmbedding(chunkId, vec);
     } else {
-      db.addChunk('turn', opts.userText, userMsgId, now);
+      chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
     }
+    extractAndStoreGraph(db, opts.userText, userMsgId, chunkId, now);
+    extractAndStoreGraph(db, opts.assistantText, null, undefined, now);
   } catch {
     // Retrieval degrades; the log above is intact.
   }
 
   try {
     learned.push(...learnFacts(db, opts.userText, userMsgId, now));
+    learned.push(...learnFacts(db, opts.assistantText, userMsgId, now));
   } catch {
     // Facts are a bonus, not the turn.
   }
