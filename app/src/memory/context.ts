@@ -85,7 +85,7 @@ export function buildContext(input: ContextInput): ContextOutput {
   let summary = input.summary;
   let memories = [...input.memories];
   let webBlock = input.webBlock;
-  let pinnedFacts = [...input.pinnedFacts];
+  let pinnedFacts = Array.from(new Set(input.pinnedFacts)).sort();
 
   // Cap pinned facts to system budget slot up front so they don't consume web/memory budgets
   const sysTokens = estimateTokens(input.systemPrompt);

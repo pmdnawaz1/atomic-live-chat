@@ -15,7 +15,7 @@ import { useTheme } from '../theme';
  * (browser, models, settings) is pushed from the sidebar — no tab bar.
  */
 export type RootStackParamList = {
-  Chat: undefined;
+  Chat: { pendingContext?: { label: string; block: string } } | undefined;
   Browser: { url?: string } | undefined;
   Models: undefined;
   Settings: undefined;

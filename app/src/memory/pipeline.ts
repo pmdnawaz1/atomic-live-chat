@@ -234,6 +234,7 @@ export async function writeBackTurn(opts: {
 
   try {
     learned.push(...learnFacts(db, opts.userText, userMsgId, now));
+    learned.push(...learnFacts(db, opts.assistantText, userMsgId, now));
   } catch {
     // Facts are a bonus, not the turn.
   }

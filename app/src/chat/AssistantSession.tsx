@@ -94,6 +94,7 @@ export default function AssistantSession({
   apiKey,
   offline,
   compactNonce,
+  initialPendingContext,
   onCompactDone,
   onRebuildSession,
 }: {
@@ -109,6 +110,7 @@ export default function AssistantSession({
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
+  initialPendingContext?: PendingContext;
   onCompactDone: () => void;
   onRebuildSession: (request: SessionRequest) => void;
 }) {
@@ -138,12 +140,12 @@ export default function AssistantSession({
   const [turnStatus, setTurnStatus] = useState<TurnStatus>(null);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
   const [actionSheetFor, setActionSheetFor] = useState<MessageNode | null>(null);
-  const [pendingContext, setPendingContext] = useState<PendingContext | null>(null);
+  const [pendingContext, setPendingContext] = useState<PendingContext | null>(initialPendingContext ?? null);
   const [searchSheet, setSearchSheet] = useState<{ query: string; results: SearchResult[] } | null>(
     null
   );
   const [searching, setSearching] = useState(false);
-  const [canvas, setCanvas] = useState<{ title: string; text: string } | null>(null);
+  const [canvas, setCanvas] = useState<{ title: string; text: string; language?: string } | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
   const listRef = useRef<FlashListRef<MessageNode>>(null);
@@ -195,7 +197,7 @@ export default function AssistantSession({
 
   const openCanvas = useCallback((content: string, language?: string) => {
     Haptics.selectionAsync();
-    setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content });
+    setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content, language });
   }, []);
 
   // Only a transfer we actually watched counts as a download: a cached model
@@ -1006,6 +1008,7 @@ export default function AssistantSession({
         visible={!!canvas}
         title={canvas?.title ?? 'Canvas'}
         initialText={canvas?.text ?? ''}
+        language={canvas?.language}
         onClose={() => setCanvas(null)}
         onUseAsContext={(label, text) => {
           setPendingContext({
