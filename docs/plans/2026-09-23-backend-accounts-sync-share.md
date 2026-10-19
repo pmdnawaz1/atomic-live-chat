@@ -24,7 +24,7 @@ from a link or file. API keys never leave the device.
 
 ## Context And Current Facts
 
-- Repo layout: `app/` (Expo RN app), `docs/`, root `PLAN.md`; work happens on
+- Repo layout: `app/` (Expo RN app), `docs/`, `docs/project-plan.md`; work happens on
   branch `audit/p0-gap-fixes`. No `server/` exists.
 - Client state to sync already exists in stores: `app/src/store/chatStore.ts`
   (thread tree, drafts — drafts stay local-only), `settingsStore.ts` (persona,
@@ -33,7 +33,7 @@ from a link or file. API keys never leave the device.
 - Locked decisions (user, this session): own Node/TS REST server (not
   Supabase/Firebase); email + password (no social login); sync everything
   except API keys; shareable links wanted.
-- `docs/APP_STORE_CHECKLIST.md` already requires in-app + web account deletion
+- `docs/app-store-checklist.md` already requires in-app + web account deletion
   the day accounts ship — this plan implements both.
 
 ## Constraints And Non-goals

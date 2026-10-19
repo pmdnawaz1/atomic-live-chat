@@ -1,5 +1,5 @@
 /**
- * Cache policy (new-tech.md "Caching"): TTL by intent/freshness for web
+ * Cache policy (docs/memory-pipeline.md "Caching"): TTL by intent/freshness for web
  * search, stale-serve when offline, and the shared time-sensitivity test
  * that also keeps the semantic response cache away from news/prices/scores.
  *

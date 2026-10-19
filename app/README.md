@@ -2,7 +2,7 @@
 
 React Native app: an on-device chat assistant with a built-in browser for
 live web search, so answers stay grounded in current internet data instead
-of a model's frozen training snapshot. See [`/docs/PLAN.md`](../PLAN.md) for
+of a model's frozen training snapshot. See [`/docs/project-plan.md`](../docs/project-plan.md) for
 the full architecture and rationale.
 
 ## Stack
@@ -12,9 +12,10 @@ the full architecture and rationale.
 - `react-native-executorch` for on-device LLM inference (Core ML / XNNPACK /
   Vulkan / MLX backends, picked automatically per platform)
 - `react-native-webview` for the in-app browser
-- Keyless on-device DuckDuckGo search by default; optional user-supplied
-  Brave/Tavily API key in Settings — every search call goes straight from the
-  phone to the provider, never through a backend of ours
+- Keyless on-device DuckDuckGo search by default, with automatic Bing
+  fallback when DuckDuckGo fails; optional user-supplied Brave/Tavily API
+  key in Settings — every search call goes straight from the phone to the
+  provider, never through a backend of ours
 - Zustand + MMKV for local state/persistence (chats, settings, API keys all
   stay on-device), encrypted at rest with a key held in the OS keychain/
   keystore (`expo-secure-store`) — not just an on-device promise, an
@@ -30,11 +31,13 @@ the full architecture and rationale.
 src/
   account/      sign-in / registration UI (works against ../server; app is fully usable signed out)
   attachments/  text-file picker → sent as context for the next reply
+  backup/       full backup (threads + memory + settings) to a user-chosen folder, restore/merge
   chat/         chat UI (message list, input, streaming, canvas editor, search-results sheet,
-                per-thread settings sheet, export actions)
+                per-thread settings sheet, export actions, per-turn trace viewer)
   browser/      in-app WebView browser (multi-tab; opened from citations/search results)
   export/       thread/message export to .md/.pdf via the native share sheet
-  search/       search providers (DuckDuckGo/Brave/Tavily), grounding/RAG glue
+  search/       search providers (DuckDuckGo + Bing fallback, Brave/Tavily), grounding/RAG glue,
+                fetch → extract → rank cited passages
   llm/          engine sessions: ExecuTorch builtin (useBuiltinAssistant) + llama.rn
                 fallback for user-registered GGUF files (llamaEngine)
   models/       model catalog + picker screen, storage meter, custom GGUF registration
@@ -48,10 +51,16 @@ src/
   settings/     persona/model/search-provider settings screen (+ pinned memory notes)
   store/        zustand stores (chat threads, settings, memory) backed by MMKV
   sync/         accounts/sync client (dirty-queue engine, token storage, share/import)
-  navigation/   bottom-tab navigator (plus onboarding gate)
+  navigation/   native-stack + sidebar shell (plus onboarding gate)
+  logging/      per-turn trace log (search, token budget, generation, write-back)
   theme/        light/dark theme
   types/        shared TypeScript types
+  ui/           shared primitives (Icon, Sheet, ScreenHeader, keyboard hook)
 ```
+
+`scripts/eval/` holds the response eval harness (cases, fixtures, runner,
+reports) — see `scripts/eval/README.md`. It grades reply quality with the
+real pipeline against a local llama.cpp server.
 
 ## Features beyond chat
 
@@ -70,7 +79,7 @@ src/
 ## Memory pipeline
 
 Every message runs the same six steps (`src/memory/pipeline.ts`, planned in
-[`/new-tech.md`](../new-tech.md)): rewrite the follow-up into a standalone
+[`/docs/memory-pipeline.md`](../docs/memory-pipeline.md)): rewrite the follow-up into a standalone
 query and classify the intent (chat / web search / memory recall / tool
 action), retrieve facts + hybrid memory + cached web results, build a fixed
 token-budget context (system → facts → summary → memories → web, shed in
@@ -165,7 +174,7 @@ had their versions estimated without a registry check — on a real machine run
 
 ## Building APKs
 
-See [docs/ANDROID_BUILD.md](../docs/ANDROID_BUILD.md): toolchain setup under
+See [docs/android-build.md](../docs/android-build.md): toolchain setup under
 `.toolchain/`, `expo prebuild`, then `gradle assembleDebug` /
 `assembleRelease`. Keep the `react-native-executorch` block in
 `package.json` as committed (`backends: [xnnpack]`, `features: [llm]`,

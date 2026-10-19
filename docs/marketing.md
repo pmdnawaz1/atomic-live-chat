@@ -87,7 +87,7 @@ These change the messaging, so decide them before launch:
 ### Weeks −4 to −1: get ready
 
 - Deploy the website and submit the sitemap to Google Search Console and Bing.
-- Play Console: closed testing track with 12+ testers for 14 days (Google's
+- Play Console: closed testing track with 20 testers for 14 days (Google's
   requirement for new personal developer accounts).
 - Fill in the Data Safety form (section 7 below), matching the privacy policy.
 - Record a 30–45 s screen video: airplane mode on, ask something, get an

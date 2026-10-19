@@ -199,7 +199,7 @@ export async function buildGroundingContext(
 }
 
 /**
- * Same hybrid method as memory recall (new-tech.md "Search quality"): keyword
+ * Same hybrid method as memory recall (docs/memory-pipeline.md "Search quality"): keyword
  * and vector rankings fused by reciprocal rank. Falls back to keyword order
  * on any failure — ranking must never break grounding.
  */

@@ -1,5 +1,5 @@
 /**
- * Fixed token-budget context builder (new-tech.md "Memory and context").
+ * Fixed token-budget context builder (docs/memory-pipeline.md "Memory and context").
  * Slots for a 4,096-token context, scaled linearly to the active model:
  *
  *   system prompt + pinned facts  500   never dropped

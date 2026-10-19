@@ -1,7 +1,7 @@
 /**
  * Stable, dependency-free hashing (cyrb53) for cache keys, plus the search
  * query normalization the cache key is built from: lowercase, trimmed,
- * stop words kept, exactly as new-tech.md specifies.
+ * stop words kept, exactly as docs/memory-pipeline.md specifies.
  */
 
 export function hashText(text: string): string {

@@ -16,7 +16,7 @@ function hostOf(url: string): string {
 }
 
 /**
- * User-facing search results ("here are the results, pick one" — PLAN.md
+ * User-facing search results ("here are the results, pick one" — docs/project-plan.md
  * §3). Opened from the "Search the web" action on a user message. Each result can be
  * opened in the in-app browser, link-copied, or fetched as grounding context
  * for the next reply.

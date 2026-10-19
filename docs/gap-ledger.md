@@ -4,7 +4,7 @@ A running honest ledger against every ask in this conversation, not just the
 happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 ❓ Open question (never resolved either way).
 
-> **Note on Academic & Production SOTA Comparison:** For a detailed architectural gap analysis comparing our codebase against ChatGPT, Claude, Apple Intelligence, and peer-reviewed arXiv research (MemGPT, MobileLLM, LLM in a Flash, Prompt Cache, LightRAG/HippoRAG), see [docs/GAP_ANALYSIS_ARXIV.md](GAP_ANALYSIS_ARXIV.md).
+> **Note on Academic & Production SOTA Comparison:** For a detailed architectural gap analysis comparing our codebase against ChatGPT, Claude, Apple Intelligence, and peer-reviewed arXiv research (MemGPT, MobileLLM, LLM in a Flash, Prompt Cache, LightRAG/HippoRAG), see [docs/sota-gap-analysis.md](sota-gap-analysis.md).
 
 ---
 
@@ -13,10 +13,10 @@ happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 | Ask | Status | Gap |
 |---|---|---|
 | React Native, latest, Android + iOS | ✅ | Expo SDK 57 / RN 0.86 / TS. Never actually built/run on either OS — no simulator in this environment. |
-| In-app browser, live search instead of stale pretrained data | 🟡 | Browser tab exists (WebView + address bar) but is a **single tab**, not the "tab-based mini-browser" the plan itself specified. Grounding happens silently/automatically inside a chat turn — there's no user-facing "here are the search results, pick one" screen; PLAN.md §3 explicitly promised that and it isn't there. |
+| In-app browser, live search instead of stale pretrained data | 🟡 | Browser tab exists (WebView + address bar) but is a **single tab**, not the "tab-based mini-browser" the plan itself specified. Grounding happens silently/automatically inside a chat turn — there's no user-facing "here are the search results, pick one" screen; project-plan.md §3 explicitly promised that and it isn't there. |
 | Curated small on-device LLM list, fetch → approve → wire up | ✅ | Trio approved and wired: LFM2.5 1.2B, Gemma 4 e2b, Phi-4-mini. The other candidates from the original brainstorm (SmolLM2, Gemma 3 1B, Qwen3, Llama 3.2) were deliberately cut for scope, not a gap — but worth knowing they're not selectable if you want more range later. |
 | No server burden except user data | ✅ | Search calls go device→provider directly; no backend of ours exists at all yet (accounts/sync is still an open question, §8 below). |
-| `llama.rn` fallback for GGUF models outside the catalog | ⬜ | Documented in PLAN.md's architecture diagram and tech stack table. **Never implemented.** Only the ExecuTorch path exists — if a user wants an arbitrary GGUF model, there's currently no way to load one. |
+| `llama.rn` fallback for GGUF models outside the catalog | ⬜ | Documented in project-plan.md's architecture diagram and tech stack table. **Never implemented.** Only the ExecuTorch path exists — if a user wants an arbitrary GGUF model, there's currently no way to load one. |
 | Commit plan to `main`, branch to work | ✅ | Done exactly as asked. |
 
 ---
@@ -44,15 +44,15 @@ happy-path summary. Status key: ✅ Done · 🟡 Partial · ⬜ Not started ·
 | Dark mode | ✅ | Full theming across every screen, not just chat. |
 | Multi-tab browser | ✅ | Tab manager + instant "Send Tab to Chat Context" action across top bar and tab list sheets. |
 | Attachments (image/file upload) | ⬜ | No attach button anywhere — and honestly, none of the 3 catalog models are vision-capable, so this would need a model-catalog change first, not just UI. |
-| Voice input | ⬜ | Never attempted — would pull in another native module; flagged in PHASE2_PLAN.md as add-later, not started. |
+| Voice input | ⬜ | Never attempted — would pull in another native module; flagged in phase2-plan.md as add-later, not started. |
 | Onboarding / first-run flow | ⬜ | None. First launch drops straight into an empty chat with no explanation of what's happening (e.g. the first model download) beyond the in-chat progress banner. |
-| Dynamic Type / font-scaling support | ⬜ | Accessibility *labels* were added (P0 batch), but Dynamic Type (respecting the user's OS text-size setting) was not — listed as a to-do in PHASE2_PLAN.md §9, still open. |
+| Dynamic Type / font-scaling support | ⬜ | Accessibility *labels* were added (P0 batch), but Dynamic Type (respecting the user's OS text-size setting) was not — listed as a to-do in phase2-plan.md §9, still open. |
 
 ---
 
 ## 4. "Actual features" — background tasks, notifications, editor, exporter, branching, context management, mttp/REST, performance, state, UI/UX
 
-This was the big one. Going category by category, matching PHASE2_PLAN.md's
+This was the big one. Going category by category, matching phase2-plan.md's
 own structure:
 
 ### Branching / edit-creates-threads ("split context if edited")
@@ -68,7 +68,7 @@ worth stress-testing on an actual phone.
 **🟡 Partial.** Built: real token counting via the model's own tokenizer,
 shown as an advisory meter in the header. **Not built:**
 - No "Compact conversation" action (the rolling-summarization approach
-  PHASE2_PLAN.md §2 specified as the preferred strategy).
+  phase2-plan.md §2 specified as the preferred strategy).
 - No automatic trimming when a conversation actually exceeds the budget —
   the meter is purely informational right now; nothing stops a long chat
   from silently overflowing the model's real context window mid-generation.
@@ -84,7 +84,7 @@ shown as an advisory meter in the header. **Not built:**
 **✅ Done** — inline rendering, code blocks, copy. Tables are supported by
 the underlying library but not specifically styled/tested. No dedicated
 full-screen "reader mode" for a single long message (mentioned in
-PHASE2_PLAN.md §3 as a nice-to-have).
+phase2-plan.md §3 as a nice-to-have).
 
 ### Editor
 **⬜ Not started.** The composer is still a bare `TextInput`. None of:
@@ -101,7 +101,7 @@ export-related package is even installed.
 present only as a transitive peer dependency of `react-native-executorch` —
 it is **not wired up** for an explicit resumable-background-download flow.
 No `expo-task-manager`/`expo-background-task` usage anywhere. The realistic
-scope limits discussed in PHASE2_PLAN.md §5 (iOS's ~30s grace window,
+scope limits discussed in phase2-plan.md §5 (iOS's ~30s grace window,
 Android foreground-service requirement) were documented but nothing was
 built against them.
 
@@ -111,13 +111,13 @@ ready," "download complete," or opt-in check-in nudges exist.
 
 ### "mttp within app for fast responses, REST for server calls"
 **❓ Answered as an architecture question, not a code deliverable.**
-Clarified in PHASE2_PLAN.md §0: on-device inference/storage is already
+Clarified in phase2-plan.md §0: on-device inference/storage is already
 direct in-process calls (nothing to build — there's no HTTP layer to add
 for speed, that would only make it slower), and the only two things that
 leave the device (search providers, model downloads) are already plain
 HTTPS. The one open item this implies — a future accounts/sync server
 using REST/tRPC — doesn't exist yet because **no server exists at all**,
-which is itself still an unresolved open question from PLAN.md §8, not a
+which is itself still an unresolved open question from project-plan.md §8, not a
 gap in execution.
 
 ### Performance
@@ -125,7 +125,7 @@ gap in execution.
 per-token, `MessageBubble` memoized against a content comparator. **Not
 done:**
 - The message list is still Reanimated's `Animated.FlatList`, not
-  `@shopify/flash-list` as PHASE2_PLAN.md §7 recommended — not installed.
+  `@shopify/flash-list` as phase2-plan.md §7 recommended — not installed.
 - The Browser tab's `WebView` is not lazy-mounted; it likely initializes
   the moment the app loads the tab navigator, not on first visit.
 - No `InteractionManager`-based deferral anywhere.
@@ -138,7 +138,7 @@ encryption at rest** — `store/storage.ts` generates an AES-256 key via
 `expo-crypto`, held in the OS keychain/keystore via `expo-secure-store`
 (not alongside the encrypted data itself), with the plugin registered in
 `app.json` so Android excludes it from auto-backup. Closes the privacy gap
-PHASE2_PLAN.md §8 flagged for the Health/Psychological Support personas.
+phase2-plan.md §8 flagged for the Health/Psychological Support personas.
 **Still not done:**
 - No separate "memory" store for pinned facts (depends on the context-
   management work above anyway).
@@ -175,7 +175,7 @@ PHASE2_PLAN.md §8 flagged for the Health/Psychological Support personas.
 - **No CI** — no GitHub Actions workflow runs typecheck/lint/tests on push.
 - **Model manager is picker-only.** You can select a model; there's no
   storage/free-space UI and no explicit "delete this model to free space"
-  action, both called out as still-missing in PLAN.md §6 from the very
+  action, both called out as still-missing in project-plan.md §6 from the very
   first pass and never revisited.
 - **DuckDuckGo search is HTML-scraping**, acknowledged from the start as
   fragile (no official API) — this has never been validated against real
@@ -218,9 +218,9 @@ These were not in the ledger above. All paths are under `app/src/`.
   `SecureStore.getItem`/`setItem` and `Crypto.getRandomBytes` (the sync
   variants used in `store/storage.ts`) are documented current API in Expo SDK
   57 (alongside the `*Async` forms), so no launch crash is expected from
-  them. First-device run still confirms it in practice (see TRACKING #1).
+  them. First-device run still confirms it in practice (see backlog #1).
 - **No offline detection** (`package.json`). No `netinfo`/`expo-network`
-  dependency, so the PLAN.md v1 promise ("browser/search gray out without
+  dependency, so the project-plan.md v1 promise ("browser/search gray out without
   connectivity") can't be implemented — currently nothing detects offline at
   all.
 - **Tab-bar icons have no accessibility labels**
@@ -257,3 +257,34 @@ If you only fix one category before the first real device run, make it the
 interconnected code, touches the data model, the LLM session lifecycle, and
 the UI all at once, and nothing about it has been exercised outside a
 type-checker yet.
+
+---
+
+## 7. Re-audit 2026-10-20 — consolidation pass
+
+All 17 project markdown files were read and verified against `app/src`
+(109 files), `server/src`, and `website/src`. Sections 1–6 above are kept
+as history; where they went stale, the current state is:
+
+- §1 single-tab browser / no results picker → both shipped (multi-tab
+  `BrowserScreen`, `SearchResultsSheet`). `llama.rn` fallback shipped
+  (guarded adapter + GGUF registration).
+- §3 attachments (text-only), onboarding, Dynamic Type no-op → shipped.
+  Voice input still absent (no STT engine in scope).
+- §4 editor, exporter, notifications → shipped. Background downloads:
+  UI + foreground downloading shipped, but explicit
+  `react-native-background-downloader` wiring never landed (installed,
+  never imported) — backlog #14 is Partial, not Done. Performance:
+  FlashList + memoization + throttling + InteractionManager write-back
+  shipped.
+- §5 "no tests / lint / CI" → stale: 22 jest suites (~200 tests),
+  ESLint + Prettier, CI jobs for app + server. "Never run on device"
+  still true. "Model manager is picker-only" → stale (storage meter,
+  delete, GGUF registration shipped).
+- §6 fixes → all verified in code except the tab-bar items, which are
+  moot: the shell is now a native stack + sidebar with no tab bar.
+
+Full evidence, plus code the docs missed (backup, trace viewer, eval
+harness, Bing fallback) and open decisions (license, domain), is in
+[audits/2026-10-20-consolidation.md](audits/2026-10-20-consolidation.md). Start at
+[README.md](README.md) for the consolidated index.
