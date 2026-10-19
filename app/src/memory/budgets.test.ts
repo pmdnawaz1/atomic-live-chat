@@ -5,7 +5,7 @@ import { HashEmbedder, cachedEmbedMany } from './embed';
 import { buildContext } from './context';
 
 /**
- * On-device performance budgets (new-tech.md Phase 5). Ceilings are generous
+ * On-device performance budgets (docs/memory-pipeline.md Phase 5). Ceilings are generous
  * for CI runners — they catch pathological regressions, not fine-grained
  * timing. Real low-end-device numbers still need measuring on hardware (the
  * same scenarios, timed on the weakest supported phone).

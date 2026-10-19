@@ -3,7 +3,7 @@
  * shapes the pipeline must handle. Used by:
  * - `store.test.ts` — every chat replays byte-identical from the SQLite log;
  * - `rewrite.test.ts` — marked follow-ups must resolve to the right topic
- *   (pass bar: 9 of 10, per new-tech.md Phase 1);
+ *   (pass bar: 9 of 10, per docs/memory-pipeline.md Phase 1);
  * - `classify` tests — each chat's last user turn carries its expected intent.
  */
 

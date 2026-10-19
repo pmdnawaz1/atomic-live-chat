@@ -3,7 +3,7 @@ import * as Network from 'expo-network';
 
 /**
  * True when the device reports no usable connection. Drives the offline
- * behavior PLAN.md promised: grounding is disabled and the browser/search UI
+ * behavior docs/project-plan.md promised: grounding is disabled and the browser/search UI
  * says so instead of failing silently.
  */
 export function useOffline(): boolean {

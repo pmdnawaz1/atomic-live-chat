@@ -75,9 +75,9 @@ This comprehensive checklist details the requirements and best practices for dev
 | 64-bit + Apple Silicon | Default for RN 0.86; no legacy 32-bit dependencies. |
 | No Bitcode | N/A — not used by current Xcode toolchains anyway. |
 | IPv6-only networks | All networking (search providers, model downloads) uses standard HTTPS/fetch — no hardcoded IPv4. |
-| Data Safety section / App Privacy labels | Because chat content, browsing, and search never touch our server (see PLAN.md §7), the declaration is short: only account/registration data (if/when accounts ship) is collected. Written up before submission. |
+| Data Safety section / App Privacy labels | Because chat content, browsing, and search never touch our server (see project-plan.md §7), the declaration is short: only account/registration data (if/when accounts ship) is collected. Written up before submission. |
 | Privacy Policy URL | To be published and linked in-app (Settings) and in both consoles before submission. |
-| Account deletion (in-app + web) | If we ship accounts/sync (open question in PLAN.md §8), delete-account must exist in Settings *and* as a web URL from day one of that feature — not bolted on later. |
+| Account deletion (in-app + web) | If we ship accounts/sync (open question in project-plan.md §8), delete-account must exist in Settings *and* as a web URL from day one of that feature — not bolted on later. |
 | Sensitive permissions | We don't plan to request Location/SMS/Call Log. Camera/mic only if a future feature needs them, each justified individually. |
 | App Tracking Transparency | Not required unless we add ad SDKs or cross-app tracking — currently out of scope, so no ATT prompt needed. |
 | Sign in with Apple | Only triggered if we add Google/Facebook login. If accounts ship with any third-party social login, Sign in with Apple ships alongside it, not after. |

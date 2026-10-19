@@ -35,7 +35,7 @@ function getOrCreateEncryptionKey(): string {
 /**
  * All persisted state lives in this on-device key-value store. Nothing here
  * is ever synced to a server — chats, settings, and API keys stay on the
- * phone (see PLAN.md §7), and now stay encrypted on the phone too.
+ * phone (see docs/project-plan.md §7), and now stay encrypted on the phone too.
  */
 export const storage = createMMKV({
   id: 'personal-smart-ai',

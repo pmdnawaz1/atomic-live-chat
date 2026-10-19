@@ -26,7 +26,7 @@ export interface CatalogModel {
 }
 
 /**
- * Initial approved model catalog (see /docs/PLAN.md §4). One model per need
+ * Initial approved model catalog (see /docs/project-plan.md §4). One model per need
  * so the picker isn't overwhelming on day one. Weights are never bundled or
  * committed — react-native-executorch downloads and caches them on-device
  * the first time a model is loaded.

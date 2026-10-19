@@ -3,7 +3,7 @@ import { SeedMessage } from './useAssistant';
 
 /**
  * Fallback inference engine for GGUF models outside the ExecuTorch catalog
- * (PLAN.md architecture: `llama.rn`, llama.cpp bindings).
+ * (docs/project-plan.md architecture: `llama.rn`, llama.cpp bindings).
  *
  * Everything here is defensive by design: the `llama.rn` API has drifted
  * across versions (constructor vs `initLlama`, callback shapes), and this

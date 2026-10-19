@@ -1,5 +1,5 @@
 /**
- * SQLite schema for the on-device memory store (new-tech.md "Memory and
+ * SQLite schema for the on-device memory store (docs/memory-pipeline.md "Memory and
  * context"). One file, three memory tiers (recent turns + rolling summary,
  * durable facts, semantic chunks) plus the web-search, embedding and semantic
  * caches.

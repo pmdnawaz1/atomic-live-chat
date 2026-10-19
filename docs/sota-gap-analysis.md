@@ -61,7 +61,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 | **Agentic Planning & Reflection** | Auto-tool routing, Code Interpreter, Canvas | **ReAct** (*2210.03629*), **Reflexion** (*2303.11366*), **Toolformer** (*2302.04761*) | Intent classification rule pipeline (`rewrite.ts`); persona system prompts | 🟡 **Partial**: Intent classifier built; lacks multi-step Reflexion loops |
 | **Thread Branching UX** | Branching message history, version nav `‹ 1/2 ›` | N/A (UX domain) | Tree-structured threads (`nodes`/`rootIds`/`activeLeafId`) with `‹ 1/2 ›` nav | ✅ **SOTA UI**: Fully implemented in `store/chatStore.ts` |
 | **Tool Execution & Multimodality** | Code Interpreter, Canvas, Vision, Voice | **Agent Survey** (*2308.11432*): Perception-Action-Reflection loops | Persona prompts + Canvas WebView preview & code editor pane | ✅ **SOTA Aligned**: Interactive WebView Canvas artifact viewer |
-| **Sync & Account Server** | Cloud account sync, workspace collaboration | Zero-Knowledge Sync Protocols | Fastify backend (`server/`) with JWT accounts, SQLite sync & thread sharing | ✅ **Aligned**: Microserver decoupled from inference/search traffic |
+| **Sync & Account Server** | Cloud account sync, workspace collaboration | Zero-Knowledge Sync Protocols | Fastify backend (`server/`) with JWT accounts, Postgres sync & thread sharing | ✅ **Aligned**: Microserver decoupled from inference/search traffic |
 
 ---
 

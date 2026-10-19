@@ -13,7 +13,7 @@ import { MemoryStats } from './store';
 /**
  * What the app remembers: durable facts (view, edit, delete), pinned notes,
  * and store stats. Wrong extracted facts would otherwise repeat forever —
- * this screen is the correction path (new-tech.md "Bad memories").
+ * this screen is the correction path (docs/memory-pipeline.md "Bad memories").
  */
 export default function MemoryScreen() {
   const theme = useTheme();

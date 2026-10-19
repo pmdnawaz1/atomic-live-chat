@@ -1,6 +1,6 @@
 import { extractAndStoreGraph, planMultiHopQuery, retrieveGraphEvidence } from './graph';
 /**
- * Per-message pipeline glue (new-tech.md "Per-message pipeline"): the six
+ * Per-message pipeline glue (docs/memory-pipeline.md "Per-message pipeline"): the six
  * steps as composable functions with every external call injected, so
  * AssistantSession stays thin and each step is unit-testable without an
  * engine. A null db degrades gracefully to no-memory / no-cache behavior —

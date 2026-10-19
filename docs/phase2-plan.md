@@ -1,9 +1,9 @@
 # Phase 2 Plan — full feature set, architecture reconsidered
 
-This supersedes the "polish pass" milestone in `PLAN.md` §6 with a complete
+This supersedes the "polish pass" milestone in `project-plan.md` §6 with a complete
 list of what a real ChatGPT/Claude-grade app needs, organized so we can
 sequence it deliberately instead of bolting features on ad hoc. Everything
-here stays **on-device** per the locked decision in `PLAN.md` §7 — no
+here stays **on-device** per the locked decision in `project-plan.md` §7 — no
 backend of ours in the loop for chat content, ever.
 
 ---
@@ -25,7 +25,7 @@ built this way:
 2. **Model weight downloads** — device → Hugging Face, plain HTTPS.
 
 The only *future* server-side thing on the roadmap is the accounts/sync
-service from `PLAN.md` §8 (still an open question — do we even need it for
+service from `project-plan.md` §8 (still an open question — do we even need it for
 v1). If/when it exists: recommend plain **REST** (or **tRPC** if the server
 ends up TypeScript too, for end-to-end type safety) — not gRPC. gRPC buys
 you binary-protocol speed and streaming, but the only payloads this server
@@ -177,7 +177,7 @@ registration, or a server, because nothing is server-initiated:
   user-configurable in Settings, off by default.
 
 **True remote push** (server tells the app something) would require the
-accounts/sync server from `PLAN.md` §8 and is out of scope until that
+accounts/sync server from `project-plan.md` §8 and is out of scope until that
 question is resolved — flagging the dependency, not building toward it yet.
 
 **Priority: P1.**

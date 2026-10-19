@@ -29,7 +29,7 @@ type ChatRole = 'user' | 'assistant';
  * A single turn in a branching conversation tree. Editing a message or
  * regenerating a reply never mutates or deletes an existing node — it adds
  * a new sibling under the same parent, so every version stays reachable
- * (see docs/PHASE2_PLAN.md §1).
+ * (see docs/phase2-plan.md §1).
  */
 export interface MessageNode {
   id: string;

@@ -1,5 +1,5 @@
 /**
- * Pipeline step 2 (new-tech.md): turn a follow-up into a standalone query,
+ * Pipeline step 2 (docs/memory-pipeline.md): turn a follow-up into a standalone query,
  * then label the intent. Rules first; the async classifier below calls a tiny
  * LLM only when the rules are unsure (a plain question that matched no
  * pattern). Sync by default so retrieval never waits on the model.
