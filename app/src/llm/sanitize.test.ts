@@ -66,6 +66,33 @@ describe('meta sentences', () => {
   });
 });
 
+describe('source-summary openers', () => {
+  it('drops the "results provide / here are the key points" scaffolding', () => {
+    const reply = [
+      'The search results provide information about weather forecasts for Amberpet. Here are the key points:',
+      '',
+      '- Amberpet Weather Today mentions live forecasts and radar data.',
+      '- AccuWeather offers a weather map with local conditions.',
+      'Each source gives specific details about the weather in the region.',
+    ].join('\n');
+    expect(cleanAssistantReply(reply)).toBe(
+      '- Amberpet Weather Today mentions live forecasts and radar data.\n- AccuWeather offers a weather map with local conditions.'
+    );
+  });
+
+  it('keeps a meta sentence that carries the value', () => {
+    expect(cleanAssistantReply('The search results show 32 °C.\nBring a jacket.')).toBe(
+      'The search results show 32 °C.\nBring a jacket.'
+    );
+  });
+
+  it('keeps an all-meta answer rather than returning an empty bubble', () => {
+    expect(cleanAssistantReply('The search results provide information about the topic.')).toBe(
+      'The search results provide information about the topic.'
+    );
+  });
+});
+
 describe('greeting openers', () => {
   it('strips "Hello!" in front of a real answer', () => {
     const answer =

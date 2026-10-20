@@ -13,7 +13,7 @@ jest.mock('expo-notifications', () => ({
 
 import { Alert, Linking } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { notifyNow, notifyNowThenRationale, showNotificationRationale } from './index';
+import { notifyNow, showNotificationRationale } from './index';
 
 interface PermissionStub {
   granted: boolean;

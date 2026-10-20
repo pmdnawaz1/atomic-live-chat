@@ -15,6 +15,7 @@ interface HostProps {
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
+  prefillKey?: number;
   searchProviderId: SearchProviderId;
   apiKey?: string;
   offline: boolean;
@@ -81,6 +82,8 @@ export default function ChatConversation({
   offline,
   compactNonce,
   initialPendingContext,
+  initialPrefill,
+  initialPrefillKey,
   onCompactDone,
 }: {
   threadId: string;
@@ -89,6 +92,10 @@ export default function ChatConversation({
   offline: boolean;
   compactNonce: number;
   initialPendingContext?: PendingContext;
+  /** Text to drop into the composer (debug lab pushes questions this way). */
+  initialPrefill?: string;
+  /** Changes per push so the same text can be prefilled twice. */
+  initialPrefillKey?: number;
   onCompactDone: () => void;
 }) {
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
@@ -108,6 +115,19 @@ export default function ChatConversation({
   if (syncedIncoming !== initialPendingContext) {
     setSyncedIncoming(initialPendingContext);
     setPendingContext(adoptIncomingPendingContext(pendingContext, initialPendingContext ?? null));
+  }
+  // Same pattern for a prefill: route params arrive as props, not state. The
+  // value is kept (not cleared) so a later push of the same question still
+  // lands in the composer.
+  const [syncedPrefill, setSyncedPrefill] = useState<{
+    text: string | undefined;
+    key: number | undefined;
+  }>({ text: initialPrefill, key: initialPrefillKey });
+  if (
+    initialPrefill !== undefined &&
+    (initialPrefill !== syncedPrefill.text || initialPrefillKey !== syncedPrefill.key)
+  ) {
+    setSyncedPrefill({ text: initialPrefill, key: initialPrefillKey });
   }
 
   if (!thread) return null;
@@ -129,7 +149,8 @@ export default function ChatConversation({
     seed: request.seed,
     autoSend: request.autoSend,
     targetNodeId: request.targetNodeId,
-    prefillInput: request.prefillInput,
+    prefillInput: request.prefillInput ?? syncedPrefill.text,
+    prefillKey: request.prefillInput ? undefined : syncedPrefill.key,
   };
 
   if (isCustomModelId(thread.modelId) && isLlamaRnAvailable()) {

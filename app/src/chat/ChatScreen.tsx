@@ -70,13 +70,21 @@ export default function ChatScreen() {
 
   // Consume send-to-chat params exactly once. ChatConversation adopts the
   // incoming value during render (above), so clearing here is safe — and
-  // without it a dismissed attachment resurrects on every thread-switch
+  // without this a dismissed attachment resurrects on every thread-switch
   // remount, since the keyed conversation re-seeds from these stale params.
   useEffect(() => {
     if (route.params?.pendingContext) {
       navigation.setParams({ pendingContext: undefined });
     }
   }, [navigation, route.params?.pendingContext]);
+
+  // A prefill (debug lab) is kept in the route params: ChatConversation
+  // adopts it into state, so clearing it here would empty the composer.
+  useEffect(() => {
+    if (route.params?.prefill) {
+      navigation.setParams({ prefill: undefined, prefillId: undefined });
+    }
+  }, [navigation, route.params?.prefill]);
 
   // Reuse an untouched empty chat instead of piling up blank threads.
   const startNewChat = () => {
@@ -196,6 +204,8 @@ export default function ChatScreen() {
           offline={offline}
           compactNonce={compactNonce}
           initialPendingContext={initialPendingContext}
+          initialPrefill={route.params?.prefill}
+          initialPrefillKey={route.params?.prefillId}
           onCompactDone={() => setCompacting(false)}
         />
       </KeyboardAvoidingView>

@@ -32,6 +32,8 @@ describe('personas catalog', () => {
       expect(persona.description.trim().length).toBeGreaterThan(0);
       expect(persona.icon.trim().length).toBeGreaterThan(0);
       expect(typeof persona.prefersGrounding).toBe('boolean');
+      // Search mode is on by default for every convo; the globe toggle opts out.
+      expect(persona.prefersGrounding).toBe(true);
       // Full prompt (persona + house style) must fit small context windows.
       expect(persona.systemPrompt.length).toBeGreaterThan(0);
       expect(persona.systemPrompt.length).toBeLessThanOrEqual(MAX_PERSONA_SYSTEM_PROMPT_CHARS);

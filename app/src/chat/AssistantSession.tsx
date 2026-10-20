@@ -113,6 +113,7 @@ export default function AssistantSession({
   autoSend,
   targetNodeId,
   prefillInput,
+  prefillKey,
   searchProviderId,
   apiKey,
   offline,
@@ -130,6 +131,8 @@ export default function AssistantSession({
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
+  /** Changes whenever a new prefill is pushed in, so the same text can be sent twice. */
+  prefillKey?: number;
   searchProviderId: SearchProviderId;
   apiKey?: string;
   offline: boolean;
@@ -160,6 +163,17 @@ export default function AssistantSession({
   const { isReady, error, downloadProgress, sendMessage, stop, modelLabel, classify } = session;
 
   const [input, setInput] = useState(prefillInput ?? getCachedDraft(threadId) ?? draft ?? '');
+  // A prefill that arrives while the composer is already mounted (the debug
+  // lab pushes a question into the chat) must land in the input, not only in
+  // the initial state. The key changes per push, so the same question can be
+  // sent again.
+  const lastPrefillKey = useRef(prefillKey);
+  useEffect(() => {
+    if (prefillInput && prefillKey !== lastPrefillKey.current) {
+      lastPrefillKey.current = prefillKey;
+      setInput(prefillInput);
+    }
+  }, [prefillInput, prefillKey]);
   const [sending, setSending] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false);

@@ -61,6 +61,10 @@ function extractReadableText(html: string, maxChars = 4000): string {
       .replace(/&(rdquo|ldquo);/g, '"')
       .replace(/&(ndash|mdash);/g, '–')
       .replace(/&hellip;/g, '…')
+      .replace(/&deg;/g, '°')
+      // "<span>32</span> ° C" → "32 °C": rows split across tags otherwise
+      // look like three unrelated tokens to the extractor.
+      .replace(/(\d)\s*°\s*([CF])\b/g, '$1 °$2')
       .replace(/[ \t]+/g, ' ')
       .replace(/\n{2,}/g, '\n')
       .trim()

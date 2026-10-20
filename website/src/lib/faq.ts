@@ -14,7 +14,7 @@ export const faq: { q: string; a: string }[] = [
   },
   {
     q: "Is it as smart as ChatGPT?",
-    a: "No, and we'd rather tell you that up front. A model small enough to run on a phone is great for everyday questions, writing help, explaining things and planning. It's weaker at long, multi-step reasoning and specialist knowledge. For anything recent, turn on Search and it reads the web for you.",
+    a: "No, and we'd rather tell you that up front. A model small enough to run on a phone is great for everyday questions, writing help, explaining things and planning. It's weaker at long, multi-step reasoning and specialist knowledge. For anything recent, Search is already on and reads the web for you.",
   },
   {
     q: "Which phones does it run on?",

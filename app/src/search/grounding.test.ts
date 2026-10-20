@@ -517,7 +517,8 @@ describe('buildGroundingContext with memory deps', () => {
       }
     );
     expect(hybrid.contextBlock).toContain('330 metres');
-    expect(hybrid.results).toHaveLength(2);
+    // Only sources that actually contributed text are cited.
+    expect(hybrid.results).toHaveLength(1);
     db.close();
   });
 
@@ -553,7 +554,7 @@ describe('buildGroundingContext with memory deps', () => {
     expect(res.contextBlock.match(/330 metres/g)).toHaveLength(1);
   });
 
-  it('truncates the best passage on a tight budget instead of yielding none', async () => {
+  it('still yields the evidence line on a tight budget', async () => {
     stubSearch();
     stubFetch(
       '<html><body><article><p>Completed in 1889 for the World Fair, the Paris landmark stands 330 metres tall and is called the Eiffel Tower by locals. ' +
@@ -567,7 +568,9 @@ describe('buildGroundingContext with memory deps', () => {
       300
     );
     expect(res.snippetOnly).toBe(false);
-    expect(res.contextBlock).toContain('…');
+    // Values are placed before prose, so the fact survives even when no full
+    // passage fits.
+    expect(res.contextBlock).toContain('330 metres');
   });
 
   it('flags snippet-only grounding when every page fetch fails', async () => {

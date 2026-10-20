@@ -11,18 +11,30 @@ import OnboardingScreen from '../onboarding/OnboardingScreen';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
 import { linking, resolveInitialRoute } from './linking';
+import { isDevToolsEnabled } from '../dev';
+import QualityLabScreen from '../dev/quality/QualityLabScreen';
 
 /**
  * ChatGPT-style shell: the chat is the home screen and everything else
  * (browser, models, settings) is pushed from the sidebar — no tab bar.
  */
 export type RootStackParamList = {
-  Chat: { pendingContext?: { label: string; block: string } } | undefined;
+  Chat:
+    | {
+        pendingContext?: { label: string; block: string };
+        /** Debug lab: drop a question into the composer. */
+        prefill?: string;
+        /** Changes per push so the same question can be prefilled twice. */
+        prefillId?: number;
+      }
+    | undefined;
   Browser: { url?: string } | undefined;
   Models: undefined;
   /** `importUrl` pre-fills (and auto-runs) the share-link import (deep link). */
   Settings: { importUrl?: string } | undefined;
   Memory: undefined;
+  /** Debug builds only: the on-device answer-quality lab. */
+  QualityLab: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -72,6 +84,9 @@ export default function RootNavigator() {
           <Stack.Screen name="Models" component={ModelsScreen} />
           <Stack.Screen name="Settings" component={SettingsScreen} />
           <Stack.Screen name="Memory" component={MemoryScreen} />
+          {isDevToolsEnabled() ? (
+            <Stack.Screen name="QualityLab" component={QualityLabScreen} />
+          ) : null}
         </Stack.Navigator>
       ) : (
         <OnboardingScreen />

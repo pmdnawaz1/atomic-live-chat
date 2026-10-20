@@ -220,7 +220,7 @@ export default function Home() {
                 <li>Sent directly from your phone, never through us</li>
                 <li>DuckDuckGo by default, Bing as a backup</li>
                 <li>Only your question, plus a few topic words on follow-ups — never your full history</li>
-                <li>Off unless you tap Search or ask about something current</li>
+                <li>On in every chat — tap the globe to turn it off, and it never searches in airplane mode</li>
               </ul>
             </div>
             <div className="rounded-2xl border p-6">

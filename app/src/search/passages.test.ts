@@ -3,6 +3,8 @@ import {
   chunkText,
   chunkTextLong,
   consensusTerms,
+  extractEvidenceLines,
+  hasEvidence,
   queryTerms,
   rankChunks,
   rankChunksLong,
@@ -171,6 +173,40 @@ describe('whole-word matching', () => {
   it('still matches words the old stemmer mangled', () => {
     const glass = 'The glass screen on this phone scratches more easily than expected.';
     expect(rankChunks(glass, 'phone glass durability', []).length).toBeGreaterThan(0);
+  });
+});
+
+describe('evidence lines', () => {
+  const PAGE = [
+    'Chevron Left Today Hourly 10 Day Monthly Allergies Air Quality',
+    'Hyderabad — Agra Ahmedabad Amritsar Bengaluru Chennai Delhi Mumbai',
+    'Today, Hyderabad is set to face a notably hot day, with temperatures spiking to 32 °C and 21.5 °C at night.',
+    'Weather News — Dog rescued after 50 hours alone in Alaska.',
+    'Hyderabad feels like 30 °C with 71% humidity.',
+  ].join('\n');
+
+  it('keeps value sentences and rejects nav or off-topic numbers', () => {
+    const lines = extractEvidenceLines(PAGE, 'weather today', [], ['hyderabad']);
+    expect(lines.some((l) => l.text.includes('32 °C'))).toBe(true);
+    expect(lines.some((l) => l.text.includes('71%'))).toBe(true);
+    expect(lines.some((l) => l.text.includes('Chevron'))).toBe(false);
+    expect(lines.some((l) => l.text.includes('Dog rescued'))).toBe(false);
+  });
+
+  it('does not split a decimal temperature into two sentences', () => {
+    const lines = extractEvidenceLines(
+      'In Hyderabad the low is 21.5 °C tonight.',
+      'weather tonight',
+      [],
+      ['hyderabad']
+    );
+    expect(lines[0]?.text).toContain('21.5 °C');
+    expect(lines[0]?.text).toContain('tonight');
+  });
+
+  it('recognises values for snippet gating', () => {
+    expect(hasEvidence('A high of 32 °C.')).toBe(true);
+    expect(hasEvidence('Offers a weather map and hourly radar.')).toBe(false);
   });
 });
 

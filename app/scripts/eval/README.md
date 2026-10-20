@@ -29,25 +29,49 @@ node scripts/eval/run.mjs --refresh    # re-search the web and rewrite fixtures
 node scripts/eval/run.mjs --only gold  # cases whose id contains "gold"
 node scripts/eval/run.mjs --only mem-  # memory probe cases only
 node scripts/eval/run.mjs --temp 0.8   # compare a different temperature
+node scripts/eval/run.mjs --no-hard    # skip the hard-question bench
+node scripts/eval/run.mjs --cases file.json  # run another case file
 ```
 
 The run prints a score per reply. The full report, with every reply and its
 prompt, goes to `reports/latest.md`.
 
-## What it checks
+## The hard-question bench
 
-Each reply gets deterministic checks (see `grade()` in `run.mjs`):
+`src/dev/quality/hardCases.ts` holds deliberately difficult questions with
+the **correct answer written next to them** — a template for live values
+(`<current> °C`), a key-point list for stable facts, and the intents the
+answer must satisfy. The bench is appended to the shipped cases and scored
+separately (`hard bench NN%`), because a 1.2B model failing an arithmetic or
+clarification case should not look like a regression in the web cases.
+
+The same corpus is on the phone (Settings → Quality Lab, debug builds), so a
+case cannot pass on the desktop and fail on the device.
+
+## Grading
+
+Every reply is graded by the app's own checks
+(`src/dev/quality/answerChecks.ts`) — the same ones the phone's Quality Lab
+runs. The report lists the failed check per case plus an **intent coverage**
+table (direct answer, value, list, steps, clarify, safety, citations, key
+facts, no fabrication).
+
+Deterministic checks (see `gradeAnswer()` in `src/dev/quality/answerChecks.ts`):
 
 - **Answer first:** starts with the answer, not "Sure!" or "Based on…".
 - **No meta talk:** never narrates the sources ("[3] mentions…"), never says
   "check the links", has no footers like "Sources: …" or "[note]".
+- **Ends complete:** the reply is not cut off mid-sentence.
 - **Grounding** (web cases): cites `[n]`. Bold list-item names and figures must
   appear in the scraped results, so invented titles are caught.
 - **Per-case expectations** (`expect` in `cases.json`):
+  - `intent`: the intents the answer must satisfy — `direct-answer`, `value`,
+    `list`, `steps`, `clarify`, `safety`, `cited`, `key-facts`,
+    `no-fabrication`, `concise`, `complete`.
   - `list`: a real bullet or numbered list.
   - `rich`: headings, lists or tables, plus bold.
   - `number`: gives a figure.
-  - `mentions`: must state a specific fact.
+  - `mentions` / `keyPoints`: must state a specific fact.
   - `short` / `maxChars`: stays concise.
 - **Memory** (`mem-` cases): seeds a fresh in-memory DB through the real
   `writeBackTurn` path, then plans the probe with `planTurn` → `buildContext`
@@ -59,6 +83,18 @@ Each reply gets deterministic checks (see `grade()` in `run.mjs`):
 
 Add a case whenever a bad answer shows up on the phone. Put the exact question
 in `cases.json`, run with `--refresh --only <id>`, then fix it until it passes.
+A bad answer found on a device can also be turned into a case automatically:
+`node scripts/analyze/run.mjs backup.json --cases` writes the questions that
+failed, ready to run with `--cases`.
+
+## Where the numbers come from
+
+| source                            | used for                                                    |
+| --------------------------------- | ----------------------------------------------------------- |
+| `cases.json`                      | the shipped cases (web fixtures, memory probes)             |
+| `src/dev/quality/hardCases.ts`    | the hard-question bench (app source, shared with the phone) |
+| `src/dev/quality/answerChecks.ts` | the checks (app source, shared with the phone)              |
+| `scripts/analyze/run.mjs`         | turns a device backup into cases                            |
 
 ## Log
 

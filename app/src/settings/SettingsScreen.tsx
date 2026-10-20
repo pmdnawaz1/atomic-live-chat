@@ -37,6 +37,7 @@ import {
 } from '../config';
 import { clearTurnTraces } from '../logging/traceLogger';
 import { useTurnTraces } from '../logging/useTurnTraces';
+import { isDevToolsEnabled } from '../dev';
 import {
   backupResultAlert,
   getKeyDraft,
@@ -580,6 +581,15 @@ export default function SettingsScreen() {
                 clearTurnTraces();
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               }}
+            />
+          ) : null}
+          {isDevToolsEnabled() ? (
+            <ListRow
+              icon="flask-outline"
+              title="Quality Lab (debug)"
+              subtitle="Grade the answers on this phone and see which file to fix"
+              chevron
+              onPress={() => navigation.navigate('QualityLab')}
             />
           ) : null}
         </ListGroup>

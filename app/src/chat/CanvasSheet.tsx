@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, WebViewProps } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
@@ -7,6 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { shareTextAsFile } from '../export/exportThread';
 import { useTheme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
+import { Sheet } from '../ui/Sheet';
 import { CANVAS_ORIGIN_WHITELIST, hasUnsavedCanvasEdits } from './chatLogic';
 
 const WebViewComponent = WebView as unknown as React.ComponentType<WebViewProps>;
@@ -79,11 +80,8 @@ export default function CanvasSheet({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={requestClose}>
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: theme.bg }]}
-        edges={['top', 'bottom']}
-      >
+    <Sheet visible={visible} onClose={requestClose} fullScreen scroll={false}>
+      <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.header}>
           <IconButton name="close" size={24} label="Close canvas" onPress={requestClose} />
           <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
@@ -206,7 +204,7 @@ export default function CanvasSheet({
           </Pressable>
         </View>
       </SafeAreaView>
-    </Modal>
+    </Sheet>
   );
 }
 
