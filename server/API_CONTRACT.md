@@ -24,6 +24,7 @@ Error codes used by this API:
 | --------------------- | ---- | -------------------------------------------------------- |
 | `VALIDATION`          | 400  | Malformed body / failed schema validation                |
 | `API_KEYS_FORBIDDEN`  | 400  | Payload contained a forbidden `apiKeys` key              |
+| `EMAIL_TAKEN`         | 409  | Register email already has an account                    |
 | `UNAUTHORIZED`        | 401  | Missing, expired, or invalid access token                |
 | `INVALID_CREDENTIALS` | 401  | Wrong email/password (generic, no user enumeration)      |
 | `INVALID_REFRESH`     | 401  | Unknown, expired, or revoked refresh token               |
@@ -74,7 +75,8 @@ Error codes used by this API:
 - Auth: `Authorization: Bearer <access token>`.
 - Request: `{ "currentPassword": "...", "newPassword": "..." }` (new password: 12+ characters, different from the current one).
 - Response `200`: same session shape as login. Every existing refresh token for
-  the account is revoked, which signs out all other devices; the returned tokens
+  the account is revoked and outstanding access tokens are invalidated (token
+  version bump), which signs out all other devices; the returned tokens
   keep this device signed in.
 - Errors: `UNAUTHORIZED` (401), `INVALID_CREDENTIALS` (**403**, wrong current
   password; deliberately not 401 so clients don't treat it as an expired
@@ -123,7 +125,7 @@ request body containing an `apiKeys` key anywhere is rejected with
 #### `PUT /v1/sync/memory`
 
 - Auth: Bearer.
-- Request: `{ "notes": [{ "id": "<uuid>", "content": "...", "pinned": false, "updatedAt": "...", "deletedAt": "... | null" }] }`.
+- Request: `{ "notes": [{ "id": "mem-<hex>", "content": "...", "pinned": false, "updatedAt": "...", "deletedAt": "... | null" }] }` (`id` is a content-hash `mem-<hex>` string generated client-side, not a UUID).
 - Response `200`: `{ "results": [{ "id": "...", "updatedAt": "...", "applied": true }], "serverTime": "..." }`.
 
 #### `GET /v1/sync/pull?since=<iso-timestamp>`
@@ -149,6 +151,10 @@ request body containing an `apiKeys` key anywhere is rejected with
   }
   ```
   Rows with non-null `deletedAt` are tombstones the client must apply as deletes.
+  `serverTime` trails real time by a small grace window on purpose, so the
+  next incremental pull re-fetches recently committed rows instead of
+  skipping rows whose client clock ran behind; clients must treat pull
+  results as idempotent.
 
 ### Share (unit 3)
 
@@ -158,7 +164,14 @@ request body containing an `apiKeys` key anywhere is rejected with
 - Request: `{ "threadId": "<client-thread-id>" }` — server snapshots the
   thread's current payload as markdown + JSON.
 - Response `201`: `{ "token": "<unguessable-token>", "url": "/s/<token>" }`.
-- Errors: `NOT_FOUND` (thread unknown), `API_KEYS_FORBIDDEN`.
+- Errors: `NOT_FOUND` (thread unknown or deleted), `API_KEYS_FORBIDDEN`.
+
+#### `GET /v1/share`
+
+- Auth: Bearer (owning user).
+- Response `200`: `{ "shares": [{ "token": "...", "url": "/s/<token>", "threadId": "<client-thread-id>", "createdAt": "..." }] }`
+  (live links only — revoked/expired links are omitted — newest first).
+- Errors: `UNAUTHORIZED`.
 
 #### `GET /v1/share/:token` (unit 3; unit 4 uses it for import)
 

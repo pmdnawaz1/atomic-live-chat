@@ -111,15 +111,19 @@ export interface ClassifyInput {
   original: string;
   /** Standalone query from `rewriteFollowUp` (equals `original` when untouched). */
   rewritten: string;
-  /** Most recent earlier user turn: a follow-up inherits its topic's freshness. */
+  /**
+   * Most recent earlier user turn (set for genuine follow-ups only). Read for
+   * topic freshness alone — never for explicit search commands, so a prior
+   * turn's "search the web" cannot route this turn's query to the provider.
+   */
   topicContext?: string;
 }
 
 /**
  * chat | web_search | memory_recall | tool_action. Form patterns (tool,
- * memory) read the current turn only; freshness also reads the rewritten
- * query and the inherited topic, so "and silver?" after "gold rate today"
- * still searches the web.
+ * memory, explicit search) read the current turn only; freshness also reads
+ * the inherited topic, so "and silver?" after "gold rate today" still
+ * searches the web.
  */
 export function classifyIntent({
   original,
@@ -128,9 +132,10 @@ export function classifyIntent({
 }: ClassifyInput): IntentKind {
   if (TOOL_PATTERNS.some((re) => re.test(original))) return 'tool_action';
   if (MEMORY_RE.test(original) && MEMORY_QUESTION_RE.test(original)) return 'memory_recall';
-  const searchable = `${original} ${rewritten} ${topicContext}`;
-  if (EXPLICIT_SEARCH_RE.test(searchable)) return 'web_search';
-  if (needsLiveGrounding(searchable)) return 'web_search';
+  const currentTurn = `${original} ${rewritten}`;
+  if (EXPLICIT_SEARCH_RE.test(currentTurn)) return 'web_search';
+  if (needsLiveGrounding(currentTurn)) return 'web_search';
+  if (topicContext && needsLiveGrounding(topicContext)) return 'web_search';
   return 'chat';
 }
 

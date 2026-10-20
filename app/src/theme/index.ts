@@ -1,4 +1,5 @@
-import { useColorScheme } from 'react-native';
+import { useColorScheme, type ColorSchemeName } from 'react-native';
+import { useSettingsStore, type Appearance } from '../store/settingsStore';
 
 /**
  * ChatGPT-style neutral palette: monochrome surfaces, a single near-white /
@@ -84,7 +85,20 @@ const dark: Theme = {
   overlay: 'rgba(0,0,0,0.55)',
 };
 
+/**
+ * Resolves the effective color scheme: an explicit appearance pick wins, and
+ * 'system' follows the phone (defaulting to light when unknown).
+ */
+export function resolveScheme(
+  appearance: Appearance,
+  systemScheme: ColorSchemeName | null | undefined
+): 'light' | 'dark' {
+  if (appearance === 'light' || appearance === 'dark') return appearance;
+  return systemScheme === 'dark' ? 'dark' : 'light';
+}
+
 export function useTheme(): Theme {
-  const scheme = useColorScheme();
-  return scheme === 'dark' ? dark : light;
+  const systemScheme = useColorScheme();
+  const appearance = useSettingsStore((s) => s.appearance);
+  return resolveScheme(appearance, systemScheme) === 'dark' ? dark : light;
 }

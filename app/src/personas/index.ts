@@ -211,6 +211,32 @@ export function expandSlashCommand(text: string): string {
   return command.expand(rest.join(' '));
 }
 
+/**
+ * Validates a composer draft starting with "/": a bare or unknown command is
+ * never sent literally to the model — the caller shows the hint instead.
+ */
+export function getSlashCommandProblem(
+  text: string
+): { kind: 'unknown-command' | 'missing-args'; hint: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('/')) return null;
+  const [token, ...rest] = trimmed.split(/\s+/);
+  const command = SLASH_COMMANDS[token!.toLowerCase()];
+  if (!command) {
+    return {
+      kind: 'unknown-command',
+      hint: `Unknown command "${token}". Available: ${Object.keys(SLASH_COMMANDS).join(', ')}`,
+    };
+  }
+  if (rest.length === 0) {
+    return {
+      kind: 'missing-args',
+      hint: `Usage: ${token} <text to ${command.label.toLowerCase()}>`,
+    };
+  }
+  return null;
+}
+
 for (const persona of Object.values(PERSONAS)) {
   persona.systemPrompt = `${persona.systemPrompt}\n\n${RESPONSE_STYLE}`;
 }

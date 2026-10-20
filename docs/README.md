@@ -12,7 +12,8 @@ by accident. How to maintain all of it: [`maintenance.md`](maintenance.md).
 | [`memory-pipeline.md`](memory-pipeline.md) | Memory-pipeline tech plan (per-message pipeline, SQLite schema, caches, phases 0–5). |
 | [`backlog.md`](backlog.md) | Live backlog: every gap in priority order. Source of truth for "what's missing". |
 | [`gap-ledger.md`](gap-ledger.md) | Honest ledger of asked-vs-built, plus dated re-audits. |
-| [`audits/2026-10-20-consolidation.md`](audits/2026-10-20-consolidation.md) | Latest full audit: app-vs-docs gaps and code missed by docs, with evidence. |
+| [`audits/2026-10-20-logical-flow-review.md`](audits/2026-10-20-logical-flow-review.md) | Latest audit: logical review of every flow (36 P0 · ~100 P1 · 14 P2). |
+| [`audits/2026-10-20-consolidation.md`](audits/2026-10-20-consolidation.md) | Earlier audit: app-vs-docs gaps and code missed by docs, with evidence. |
 
 ## Build, ship, launch
 

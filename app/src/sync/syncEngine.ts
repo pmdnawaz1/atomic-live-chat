@@ -7,10 +7,13 @@ import { useMemoryStore } from '../store/memoryStore';
 import { storage } from '../store/storage';
 import type { ChatThread, SearchProviderId } from '../types';
 import { isPersonaId } from '../personas';
+import { getModelById } from '../models/catalog';
+import { addOfflineListener } from '../network/useOffline';
 import {
   apiCreateShare,
   apiChangePassword,
   apiDeleteAccount,
+  apiListShares,
   apiLogin,
   apiLogout,
   apiPull,
@@ -23,6 +26,7 @@ import {
   apiRevokeShare,
   ApiError,
   type PullResult,
+  type ShareListItem,
 } from './api';
 import {
   clearTokens,
@@ -37,6 +41,7 @@ import {
   buildSettingsPayload,
   buildThreadRow,
   buildThreadTombstone,
+  extractShareBaseUrl,
   extractShareToken,
   mergeMemory,
   mergeSettings,
@@ -77,6 +82,8 @@ interface SyncMeta {
   dirtyMemoryTombstones?: string[];
   memoryBaselineIds: string[];
   dirtyMemory: boolean;
+  /** Per-note updatedAt (ISO), recorded when the note was added/edited. */
+  memoryNoteUpdatedAt: Record<string, string>;
 }
 
 function defaultMeta(): SyncMeta {
@@ -91,6 +98,7 @@ function defaultMeta(): SyncMeta {
     dirtyMemoryTombstones: [],
     memoryBaselineIds: [],
     dirtyMemory: false,
+    memoryNoteUpdatedAt: {},
   };
 }
 
@@ -145,6 +153,7 @@ let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let applyingRemote = false;
 let unsubscribers: (() => void)[] = [];
 let appStateSubscription: { remove(): void } | null = null;
+let offlineUnsubscribe: (() => void) | null = null;
 
 function settingsTriple(s: {
   activePersonaId: string;
@@ -179,6 +188,14 @@ function subscribeToStores(): void {
       const next = new Map<string, number>();
       for (const t of state.threads) {
         next.set(t.id, t.updatedAt);
+        if (t.id in meta.threadTombstones) {
+          // Restored (e.g. a backup re-added a deleted id): presence is the
+          // newer local write, so drop the tombstone instead of pushing
+          // row+tombstone together.
+          delete meta.threadTombstones[t.id];
+          meta.dirtyThreadTombstones = (meta.dirtyThreadTombstones ?? []).filter((d) => d !== t.id);
+          changed = true;
+        }
         if (prevThreads.get(t.id) !== t.updatedAt && !meta.dirtyThreadIds.includes(t.id)) {
           meta.dirtyThreadIds.push(t.id);
           changed = true;
@@ -231,8 +248,17 @@ function subscribeToStores(): void {
         }
       }
       // Restored notes clear their tombstone (newer local write wins).
+      // Newly added notes are stamped with the edit time here — not at push
+      // time — so they don't always beat concurrent remote edits in LWW.
+      const editIso = toISO(Date.now());
       for (const id of ids) {
         if (id in meta.memoryTombstones) delete meta.memoryTombstones[id];
+        if (!prevMemoryIds.has(id)) meta.memoryNoteUpdatedAt[id] = editIso;
+      }
+      for (const id of Object.keys(meta.memoryNoteUpdatedAt)) {
+        if (!ids.has(id) && !(id in meta.memoryTombstones)) {
+          delete meta.memoryNoteUpdatedAt[id];
+        }
       }
       if (!setsEqual(ids, prevMemoryIds)) {
         meta.dirtyMemory = true;
@@ -309,6 +335,10 @@ async function signOutLocally(reason: string | null = null): Promise<void> {
   stopSyncEngine(); // Restarted on next sign-in (login/register call startSyncEngine).
   await clearTokens();
   useSessionStore.getState().signOut();
+  // The cursor, baselines, and tombstones belong to the previous account:
+  // reusing them after signing into another account would skip that
+  // account's older rows. Local data itself is untouched.
+  saveMeta(defaultMeta());
   setStatus({ status: 'signed-out', lastError: reason });
 }
 
@@ -321,6 +351,10 @@ async function flush(): Promise<string> {
   const baseUrl = session.baseUrl;
   const meta = loadMeta();
   const now = Date.now();
+  // Set when a push loses LWW on any row: the winning server row may be
+  // older than our cursor (client clock skew), so reconcile with a full pull
+  // instead of trusting the incremental cursor to surface it.
+  let reconcileFullPull = false;
 
   try {
     await withAuth(async (accessToken) => {
@@ -332,8 +366,23 @@ async function flush(): Promise<string> {
           activeModelId: s.activeModelId,
           searchProviderId: s.searchProviderId,
         });
-        const res = await apiPushSettings(baseUrl, accessToken, payload, toISO(now));
-        meta.settingsUpdatedAtMs = Math.max(meta.settingsUpdatedAtMs, toMs(res.updatedAt));
+        // Push the edit-time stamp, not flush-time now: a stale offline edit
+        // must not beat newer remote settings in LWW.
+        const sentMs = meta.settingsUpdatedAtMs > 0 ? meta.settingsUpdatedAtMs : now;
+        const res = await apiPushSettings(baseUrl, accessToken, payload, toISO(sentMs));
+        const wonMs = toMs(res.updatedAt);
+        const winnerMs = Number.isNaN(wonMs) ? sentMs : wonMs;
+        if (winnerMs > sentMs) {
+          // Lost LWW: the server echoed the winning row. Adopt it now — the
+          // pull below would tie on the timestamp and keep stale local.
+          applyingRemote = true;
+          try {
+            applyValidatedRemoteSettings(coerceSyncableSettings(res.payload));
+          } finally {
+            applyingRemote = false;
+          }
+        }
+        meta.settingsUpdatedAtMs = Math.max(meta.settingsUpdatedAtMs, winnerMs);
         meta.dirtySettings = false;
       }
 
@@ -348,7 +397,11 @@ async function flush(): Promise<string> {
         .filter((id) => id in meta.threadTombstones)
         .map((id) => buildThreadTombstone(id, toMs(meta.threadTombstones[id] as string)));
       if (dirtyRows.length > 0 || tombstoneRows.length > 0) {
-        await apiPushThreads(baseUrl, accessToken, [...dirtyRows, ...tombstoneRows]);
+        const threadRes = await apiPushThreads(baseUrl, accessToken, [
+          ...dirtyRows,
+          ...tombstoneRows,
+        ]);
+        if (threadRes.results.some((r) => !r.applied)) reconcileFullPull = true;
         meta.dirtyThreadIds = [];
         meta.dirtyThreadTombstones = [];
       }
@@ -357,7 +410,22 @@ async function flush(): Promise<string> {
       const dirtyMemTombstoneIds = meta.dirtyMemoryTombstones ?? Object.keys(meta.memoryTombstones);
       if (meta.dirtyMemory || dirtyMemTombstoneIds.length > 0) {
         const notes = useMemoryStore.getState().pinnedNotes;
-        const { rows, tombstoneRows } = buildMemoryRows(notes, now, meta.memoryBaselineIds);
+        const { rows, tombstoneRows } = buildMemoryRows(notes, now, meta.memoryBaselineIds, {
+          updatedAtById: meta.memoryNoteUpdatedAt,
+          deletedAtById: meta.memoryTombstones,
+        });
+        const presentIds = new Set(rows.map((r) => r.id));
+        for (const row of rows) {
+          // Backfill ids the subscription never stamped (pre-existing notes).
+          if (!(row.id in meta.memoryNoteUpdatedAt)) {
+            meta.memoryNoteUpdatedAt[row.id] = row.updatedAt;
+          }
+        }
+        for (const id of Object.keys(meta.memoryNoteUpdatedAt)) {
+          if (!presentIds.has(id) && !(id in meta.memoryTombstones)) {
+            delete meta.memoryNoteUpdatedAt[id];
+          }
+        }
         const extraTombstones = dirtyMemTombstoneIds
           .filter((id) => id in meta.memoryTombstones && !tombstoneRows.some((r) => r.id === id))
           .map((id) => ({
@@ -367,14 +435,23 @@ async function flush(): Promise<string> {
             updatedAt: meta.memoryTombstones[id] as string,
             deletedAt: meta.memoryTombstones[id] as string,
           }));
-        await apiPushMemory(baseUrl, accessToken, [...rows, ...tombstoneRows, ...extraTombstones]);
+        const memRes = await apiPushMemory(baseUrl, accessToken, [
+          ...rows,
+          ...tombstoneRows,
+          ...extraTombstones,
+        ]);
+        if (memRes.results.some((r) => !r.applied)) reconcileFullPull = true;
         meta.memoryBaselineIds = rows.map((r) => r.id);
         meta.dirtyMemory = false;
         meta.dirtyMemoryTombstones = [];
       }
 
       // 4. Pull and apply (LWW everywhere, tombstones win ties).
-      const pull: PullResult = await apiPull(baseUrl, accessToken, meta.lastPulledAt);
+      const pull: PullResult = await apiPull(
+        baseUrl,
+        accessToken,
+        reconcileFullPull ? null : meta.lastPulledAt
+      );
       applyPull(pull, meta);
       if (pull.settings) {
         meta.settingsUpdatedAtMs = Math.max(
@@ -408,6 +485,40 @@ async function flush(): Promise<string> {
 }
 
 const KNOWN_PROVIDERS: SearchProviderId[] = ['duckduckgo', 'brave', 'tavily'];
+
+function coerceSyncableSettings(payload: unknown): SyncableSettings {
+  const p = (payload !== null && typeof payload === 'object' ? payload : {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    persona: typeof p['persona'] === 'string' ? p['persona'] : '',
+    model: typeof p['model'] === 'string' ? p['model'] : '',
+    provider: typeof p['provider'] === 'string' ? p['provider'] : '',
+  };
+}
+
+/**
+ * Apply a winning remote settings payload field by field. Unknown values are
+ * ignored (local kept): in particular only catalog models and this device's
+ * custom models activate — a stale/foreign model id must never silently
+ * become the active model.
+ */
+function applyValidatedRemoteSettings(remote: SyncableSettings): void {
+  const s = useSettingsStore.getState();
+  if (isPersonaId(remote.persona)) {
+    s.setActivePersona(remote.persona);
+  }
+  if (
+    remote.model !== '' &&
+    (getModelById(remote.model) !== undefined || s.customModels.some((m) => m.id === remote.model))
+  ) {
+    s.setActiveModel(remote.model);
+  }
+  if (KNOWN_PROVIDERS.includes(remote.provider as SearchProviderId)) {
+    s.setSearchProvider(remote.provider as SearchProviderId);
+  }
+}
 
 function applyPull(pull: PullResult, meta: SyncMeta): void {
   applyingRemote = true;
@@ -452,25 +563,14 @@ function applyPull(pull: PullResult, meta: SyncMeta): void {
         activeModelId: s.activeModelId,
         searchProviderId: s.searchProviderId,
       });
-      const payload = pull.settings.payload;
-      const remotePayload: SyncableSettings = {
-        persona: typeof payload['persona'] === 'string' ? (payload['persona'] as string) : '',
-        model: typeof payload['model'] === 'string' ? (payload['model'] as string) : '',
-        provider: typeof payload['provider'] === 'string' ? (payload['provider'] as string) : '',
-      };
+      const remotePayload = coerceSyncableSettings(pull.settings.payload);
       if (
         mergeSettings(meta.settingsUpdatedAtMs, localPayload, {
           payload: remotePayload,
           updatedAt: pull.settings.updatedAt,
         }) === 'remote'
       ) {
-        if (isPersonaId(remotePayload.persona)) {
-          s.setActivePersona(remotePayload.persona);
-        }
-        if (remotePayload.model) s.setActiveModel(remotePayload.model);
-        if (KNOWN_PROVIDERS.includes(remotePayload.provider as SearchProviderId)) {
-          s.setSearchProvider(remotePayload.provider as SearchProviderId);
-        }
+        applyValidatedRemoteSettings(remotePayload);
         meta.settingsUpdatedAtMs = toMs(pull.settings.updatedAt);
         meta.dirtySettings = false;
       }
@@ -506,12 +606,28 @@ function startSyncEngine(): void {
       saveMeta(meta);
     }
   }
+  // Baseline ids matching no current note need a push: either notes changed
+  // while the engine was stopped (signed-out edits are invisible to the
+  // subscription above), or the ids predate the 64-bit note-id change and
+  // their stale server rows must be tombstoned before they resurrect.
+  const currentIds = new Set(useMemoryStore.getState().pinnedNotes.map(noteIdFor));
+  if (meta.memoryBaselineIds.some((id) => !currentIds.has(id))) {
+    meta.dirtyMemory = true;
+    saveMeta(meta);
+  }
   try {
     appStateSubscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') void syncNow();
     });
   } catch {
     appStateSubscription = null;
+  }
+  try {
+    offlineUnsubscribe = addOfflineListener((offline) => {
+      if (!offline) void syncNow();
+    });
+  } catch {
+    offlineUnsubscribe = null;
   }
   void syncNow();
 }
@@ -521,6 +637,8 @@ function stopSyncEngine(): void {
   unsubscribers = [];
   appStateSubscription?.remove();
   appStateSubscription = null;
+  offlineUnsubscribe?.();
+  offlineUnsubscribe = null;
   if (debounceTimer) clearTimeout(debounceTimer);
   debounceTimer = null;
   started = false;
@@ -546,6 +664,21 @@ export function useSyncEngine(): void {
 // Auth + account (used by AuthScreen / Settings)
 // ---------------------------------------------------------------------------
 
+/**
+ * Mark the whole local state for push. Register needs it so a second device
+ * receives the full state; login needs it because sign-out resets the sync
+ * metadata (cursor/tombstones/dirty flags belong to the previous account),
+ * so without this, edits made while signed out would never upload.
+ */
+function markAllDirty(): void {
+  const meta = loadMeta();
+  meta.dirtySettings = true;
+  meta.settingsUpdatedAtMs = Date.now();
+  meta.dirtyThreadIds = useChatStore.getState().threads.map((t) => t.id);
+  meta.dirtyMemory = true;
+  saveMeta(meta);
+}
+
 export async function registerWithPassword(email: string, password: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
   const res = await apiRegister(baseUrl, email.trim().toLowerCase(), password);
@@ -553,12 +686,7 @@ export async function registerWithPassword(email: string, password: string): Pro
   useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
   // Everything local is newer-or-equal: mark for push so the second device
   // receives the full state on its first pull.
-  const meta = loadMeta();
-  meta.dirtySettings = true;
-  meta.settingsUpdatedAtMs = Date.now();
-  meta.dirtyThreadIds = useChatStore.getState().threads.map((t) => t.id);
-  meta.dirtyMemory = true;
-  saveMeta(meta);
+  markAllDirty();
   setStatus({ status: 'idle', lastError: null });
   startSyncEngine();
   void syncNow();
@@ -569,9 +697,11 @@ export async function loginWithPassword(email: string, password: string): Promis
   const res = await apiLogin(baseUrl, email.trim().toLowerCase(), password);
   await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
   useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
+  markAllDirty();
   setStatus({ status: 'idle', lastError: null });
   startSyncEngine();
-  // Pull first so LWW can reconcile before our dirty flags push.
+  // Flush pushes our rows first (server LWW drops the stale ones) and pulls
+  // after; a lost push triggers a full-pull reconcile inside flush.
   await syncNow();
 }
 
@@ -609,9 +739,25 @@ export async function shareThreadLink(threadId: string): Promise<{ token: string
   return withAuth((accessToken) => apiCreateShare(baseUrl, accessToken, threadId));
 }
 
+/**
+ * Push local state, then create the share link. Sharing without pushing
+ * first fails with NOT_FOUND for threads this device never synced.
+ */
+export async function shareThreadAfterSync(
+  threadId: string
+): Promise<{ token: string; url: string }> {
+  await syncNow().catch(() => 'offline');
+  return shareThreadLink(threadId);
+}
+
 export async function revokeShareLink(token: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
   await withAuth((accessToken) => apiRevokeShare(baseUrl, accessToken, token));
+}
+
+export async function listShareLinks(): Promise<ShareListItem[]> {
+  const baseUrl = useSessionStore.getState().baseUrl;
+  return withAuth((accessToken) => apiListShares(baseUrl, accessToken));
 }
 
 /**
@@ -622,7 +768,7 @@ export async function importFromLink(input: string): Promise<string> {
   const token = extractShareToken(input);
   if (!token)
     throw new Error('That does not look like a share link. Paste the full link or token.');
-  const baseUrl = useSessionStore.getState().baseUrl;
+  const baseUrl = extractShareBaseUrl(input, useSessionStore.getState().baseUrl);
   const resolved = await apiResolveShare(baseUrl, token);
   const parsed = parseThreadPayload(resolved.thread);
   if (!parsed) throw new Error('This share link has no readable chat content.');

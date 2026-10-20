@@ -58,7 +58,7 @@ intelligence.** Fight on privacy, offline and "no account".
 - **Gap we fill:** private and offline like PocketPal, but with **live web
   answers with sources** and a **ChatGPT-level UI**, on **Android** (where the
   polished private options like Enclave and Private LLM don't exist).
-- **Where we're weaker:** model choice (3 built-in models vs PocketPal's
+- **Where we're weaker:** model choice (3 curated built-in models plus custom GGUF import vs PocketPal's
   everything), no iOS yet, and small models are not ChatGPT-smart.
 
 ## 3. Decisions only you can make
@@ -103,7 +103,7 @@ These change the messaging, so decide them before launch:
 | Mon | **Uneed**, **Microlaunch** (month-long exposure) | Straight product launch |
 | Tue | **r/LocalLLaMA** | Technical write-up: "How I got a 1.2B model to answer from live web results on a phone without a server". Benchmarks, the eval harness, what failed. Tool as context, not ad. |
 | Wed | **Hacker News (Show HN)** | "Show HN: Private, offline ChatGPT-style app for Android with on-device web search". Be in the comments all day. Lead with the architecture and the honest limits. |
-| Thu | **r/privacy**, **r/degoogle**, **r/androidapps** | The data-flow story: "here are the only three times anything leaves your phone". Check each sub's self-promo rules first. |
+| Thu | **r/privacy**, **r/degoogle**, **r/androidapps** | The data-flow story: "here are the only four times anything leaves your phone". Check each sub's self-promo rules first. |
 | Fri | **Product Hunt** | Polished assets, video, maker comment telling the why. Line up supporters beforehand, but no vote begging. |
 | Weekend | **Indie Hackers**, **Peerlist**, **Fazier**, **DevHunt** | Build-in-public post, numbers from the week |
 
@@ -187,7 +187,7 @@ earns links from Reddit and HN, and links are what move rankings.
 >
 > HONEST LIMITS
 > Phone-sized AI models are great for everyday help but not as powerful as the
-> biggest cloud AIs. The first launch downloads about 800 MB, so use Wi-Fi.
+> biggest cloud AIs. The first launch downloads a model (each model is a separate download), so use Wi-Fi.
 
 **Screenshots (in this order):** airplane-mode chat → web answer with sources →
 "what leaves your phone" graphic → rich answer with a table → personas →

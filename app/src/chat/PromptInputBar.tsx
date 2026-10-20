@@ -12,6 +12,7 @@ import { useTheme } from '../theme';
 import { Icon } from '../ui/Icon';
 import { useKeyboardVisible } from '../ui/useKeyboard';
 import { SLASH_COMMANDS } from '../personas';
+import { longPasteDelta } from './chatLogic';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -82,9 +83,6 @@ function SendButton({
   );
 }
 
-/** A paste that grows the input by this much at once is treated as a long paste. */
-const LONG_PASTE_CHARS = 400;
-
 export default function PromptInputBar({
   value,
   onChangeText,
@@ -124,8 +122,9 @@ export default function PromptInputBar({
   const [pastedChars, setPastedChars] = React.useState<number | null>(null);
 
   const handleChange = (v: string) => {
-    if (v.length - prevLen.current > LONG_PASTE_CHARS) {
-      setPastedChars(v.length);
+    const delta = longPasteDelta(prevLen.current, v.length);
+    if (delta !== null) {
+      setPastedChars(delta);
     } else if (v.length === 0) {
       setPastedChars(null);
     }

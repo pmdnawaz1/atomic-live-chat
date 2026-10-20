@@ -14,11 +14,17 @@ export function normalize(vec: Float32Array): Float32Array {
   return out;
 }
 
-/** Cosine similarity. Both vectors must already be normalized. */
+/**
+ * Cosine similarity. Both vectors must already be normalized, and their
+ * widths must match — silently truncating to the shorter one produced bogus
+ * near-1.0 scores across embedding widths instead of an error.
+ */
 export function cosineSim(a: Float32Array, b: Float32Array): number {
-  const n = Math.min(a.length, b.length);
+  if (a.length !== b.length) {
+    throw new Error(`cosineSim dim mismatch: ${a.length} vs ${b.length}`);
+  }
   let dot = 0;
-  for (let i = 0; i < n; i++) dot += a[i]! * b[i]!;
+  for (let i = 0; i < a.length; i++) dot += a[i]! * b[i]!;
   return dot;
 }
 

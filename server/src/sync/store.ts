@@ -87,6 +87,8 @@ export interface ShareStore {
     snapshotJson: unknown,
   ): Promise<ShareRow>;
   findShareByToken(token: string): Promise<ShareRow | null>;
+  // Live (non-revoked, non-expired) shares owned by the user, newest first.
+  listShares(userId: string): Promise<ShareRow[]>;
   // Revokes an owned token. Returns null when the token is unknown or is
   // owned by a different user (callers map both to SHARE_NOT_FOUND).
   revokeShare(token: string, userId: string): Promise<ShareRow | null>;
@@ -246,6 +248,22 @@ export class MemoryShareStore implements ShareStore {
 
   async findShareByToken(token: string): Promise<ShareRow | null> {
     return this.byToken.get(token) ?? null;
+  }
+
+  async listShares(userId: string): Promise<ShareRow[]> {
+    const now = Date.now();
+    const out: ShareRow[] = [];
+    for (const row of this.byToken.values()) {
+      if (row.userId !== userId || row.revokedAtMs !== null) {
+        continue;
+      }
+      if (row.expiresAtMs !== null && row.expiresAtMs <= now) {
+        continue;
+      }
+      out.push(row);
+    }
+    out.sort((a, b) => b.createdAtMs - a.createdAtMs);
+    return out;
   }
 
   async revokeShare(token: string, userId: string): Promise<ShareRow | null> {
@@ -559,6 +577,20 @@ export class PgShareStore implements ShareStore {
     );
     const row = res.rows[0];
     return row === undefined ? null : toShare(row);
+  }
+
+  async listShares(userId: string): Promise<ShareRow[]> {
+    const res = await this.pool.query<ShareDbRow>(
+      `SELECT token, user_id, thread_id, snapshot_md, snapshot_json,
+              created_at, revoked_at, expires_at
+       FROM share_links
+       WHERE user_id = $1
+         AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > now())
+       ORDER BY created_at DESC`,
+      [userId],
+    );
+    return res.rows.map(toShare);
   }
 
   async revokeShare(token: string, userId: string): Promise<ShareRow | null> {

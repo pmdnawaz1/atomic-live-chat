@@ -17,19 +17,33 @@ function decode(input: string): string {
     .trim();
 }
 
+/** Bing's snippet date prefixes: "Sep 10, 2025 · …" / "19 hours ago · …". */
+const DATE_PREFIX_RE =
+  /^(?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}, \d{4}|\d+\s+(?:minute|hour|day|week|month|year)s?\s+ago)\s*·\s*/i;
+
 /** Parses Bing's mobile results page (`<li class="b_algo">` blocks). Exported for tests. */
 export function parseBingHtml(html: string): SearchResult[] {
   const results: SearchResult[] = [];
-  for (const block of html.split('<li class="b_algo').slice(1)) {
+  const blocks = html.split(/<li\b[^>]*class=["'][^"']*\bb_algo\b[^"']*["'][^>]*>/gi).slice(1);
+  for (const block of blocks) {
     const headEnd = block.indexOf('</h2>');
     if (headEnd < 0) continue;
     const head = block.slice(0, headEnd + 5);
-    const url = head.match(/href="(https?:\/\/[^"]+)"/)?.[1];
-    const title = head.match(/<h2[^>]*>([\s\S]*?)<\/h2>/)?.[1];
+    const h2Inner = head.match(/<h2\b[^>]*>([\s\S]*?)<\/h2>/i)?.[1] ?? '';
+    // The result URL is the anchor around (or inside) the h2 — never the
+    // first https href in the header, where avatar/tracking links live.
+    let url = /<a\b[^>]*href="(https?:\/\/[^"]+)"/i.exec(h2Inner)?.[1];
+    if (!url) {
+      const h2At = head.search(/<h2\b/i);
+      const hrefs = [...head.slice(0, h2At).matchAll(/href="(https?:\/\/[^"]+)"/gi)];
+      url = hrefs[hrefs.length - 1]?.[1];
+    }
+    const title = h2Inner;
     if (!url || !title || /bing\.com|microsoft\.com\/.*\/bing/i.test(url)) continue;
     const rawSnippet = block.slice(headEnd).match(/<p[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '';
-    // Bing prefixes snippets with a date: "Sep 10, 2025 · …" / "19 hours ago · …".
-    const snippet = decode(rawSnippet).replace(/^[^·]{3,30}·\s*/, '');
+    // Strip only a real date prefix — a blind "up to 30 chars before ·"
+    // mangled snippets like "Fish & Chips · guide".
+    const snippet = decode(rawSnippet).replace(DATE_PREFIX_RE, '');
     results.push({ title: decode(title), url: decode(url), snippet });
   }
   return results.slice(0, 8);
@@ -53,5 +67,16 @@ export async function searchBing(query: string): Promise<SearchResult[]> {
     7000
   );
   if (!response.ok) throw new Error(`Bing search failed with status ${response.status}`);
-  return parseBingHtml(await response.text());
+  const html = await response.text();
+  // A 200 consent/captcha page is not a result page: throw so callers fall
+  // back instead of grounding on zero (or wrong) results.
+  if (
+    /bing\.com\/(consent|challenge)\b/i.test(response.url ?? '') ||
+    /<title[^>]*>[^<]*(captcha|consent|unusual traffic|attention required|verify you are human)[^<]*<\/title>/i.test(
+      html
+    )
+  ) {
+    throw new Error('Bing consent/captcha challenge');
+  }
+  return parseBingHtml(html);
 }

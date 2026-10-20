@@ -14,13 +14,14 @@ import { PERSONAS } from '../personas';
 import { getModelById } from '../models/catalog';
 import { useOffline } from '../network/useOffline';
 import { exportThread } from '../export/exportThread';
+import { exportFailureMessage } from './chatLogic';
 import { useTheme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
 import { useSessionStore } from '../sync/sessionStore';
 import {
   useSyncStore,
   revokeShareLink,
-  shareThreadLink,
+  shareThreadAfterSync,
   syncNow,
   useSyncEngine,
 } from '../sync/syncEngine';
@@ -67,6 +68,16 @@ export default function ChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThreadId]);
 
+  // Consume send-to-chat params exactly once. ChatConversation adopts the
+  // incoming value during render (above), so clearing here is safe — and
+  // without it a dismissed attachment resurrects on every thread-switch
+  // remount, since the keyed conversation re-seeds from these stale params.
+  useEffect(() => {
+    if (route.params?.pendingContext) {
+      navigation.setParams({ pendingContext: undefined });
+    }
+  }, [navigation, route.params?.pendingContext]);
+
   // Reuse an untouched empty chat instead of piling up blank threads.
   const startNewChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -75,7 +86,9 @@ export default function ChatScreen() {
   };
 
   const handleShareThread = (t: ChatThread) => {
-    shareThreadLink(t.id)
+    // Push first: a thread this device never synced has no server row, so
+    // sharing it directly fails with NOT_FOUND Unknown thread.
+    shareThreadAfterSync(t.id)
       .then(({ token, url }) => {
         const baseUrl = useSessionStore.getState().baseUrl;
         const fullUrl = `${baseUrl}${url}`;
@@ -203,7 +216,9 @@ export default function ChatScreen() {
           navigation.navigate(screen);
         }}
         onExportThread={(t, format) => {
-          void exportThread(t, format);
+          exportThread(t, format).catch((e: unknown) =>
+            Alert.alert('Export failed', exportFailureMessage(e))
+          );
         }}
         onShareThread={handleShareThread}
         isSignedIn={isSignedIn}

@@ -9,8 +9,9 @@ import { extractAndStoreGraph, planMultiHopQuery, retrieveGraphEvidence } from '
 
 import { MemoryDb } from './store';
 import { Embedder, cachedEmbed } from './embed';
-import { HistoryTurn, IntentKind, classifyIntent, rewriteFollowUp } from './rewrite';
+import { HistoryTurn, IntentKind, classifyWithFallback, rewriteFollowUp } from './rewrite';
 import { summarizeAsync } from './summary';
+import { recallMemoryTexts } from './recall';
 import { isTimeSensitive } from './caches';
 import { ExtractedFact, learnFacts } from './facts';
 import { estimateTokens } from './tokens';
@@ -49,13 +50,18 @@ export async function planTurn(opts: {
   embedder: Embedder;
   sessionId: string;
   memoryLimit?: number;
+  /** Optional LLM second opinion for rules-unsure intents (see `rewrite.ts`). */
+  llmClassify?: (text: string) => Promise<IntentKind>;
 }): Promise<TurnPlan> {
   const { query, rewritten } = rewriteFollowUp(opts.text, opts.history);
-  const intent = classifyIntent({
-    original: opts.text,
-    rewritten: query,
-    topicContext: topicContextFor(opts.history, rewritten),
-  });
+  const { intent } = await classifyWithFallback(
+    {
+      original: opts.text,
+      rewritten: query,
+      topicContext: topicContextFor(opts.history, rewritten),
+    },
+    opts.llmClassify
+  );
 
   let memories: string[] = [];
   let summary: string | undefined;
@@ -64,11 +70,10 @@ export async function planTurn(opts: {
     const db = opts.db;
     const limit = opts.memoryLimit ?? (intent === 'memory_recall' ? 5 : 3);
     try {
-      const vec =
+      memories =
         opts.embedder.dim === db.vectorDim
-          ? await cachedEmbed(db, opts.embedder, query)
-          : undefined;
-      memories = db.recall({ text: query, vec, limit }).map((c) => c.text);
+          ? await recallMemoryTexts(db, opts.embedder, { query, limit })
+          : db.recall({ text: query, limit }).map((c) => c.text);
     } catch {
       memories = [];
     }
@@ -79,6 +84,10 @@ export async function planTurn(opts: {
     }
     try {
       facts = db.listFacts().map((f) => `${f.key}: ${f.value}`);
+    } catch {
+      facts = [];
+    }
+    try {
       const plan = planMultiHopQuery(query);
       const evidence = retrieveGraphEvidence(db, plan, limit);
       if (evidence.triplets.length > 0) {
@@ -88,7 +97,7 @@ export async function planTurn(opts: {
         facts = [...facts, ...graphFacts];
       }
     } catch {
-      facts = [];
+      // Graph retrieval failed: keep the durable facts already loaded above.
     }
   }
   return { rewritten: query, didRewrite: rewritten, intent, memories, summary, facts };
@@ -188,7 +197,8 @@ export async function maybeRollSummary(
 }
 
 export interface WriteBackResult {
-  userMsgId: number;
+  /** Null when skipUserSide left the already-logged user turn untouched. */
+  userMsgId: number | null;
   learned: ExtractedFact[];
   rolledSummary: boolean;
 }
@@ -208,20 +218,22 @@ export async function writeBackTurn(opts: {
   now?: number;
   llmSummarize?: (prompt: string) => Promise<string>;
   windowTurns?: number;
+  /**
+   * Regenerated reply: the user turn is already logged from the original turn,
+   * so only the new assistant side is persisted (no duplicate log rows,
+   * chunks, or user facts).
+   */
+  skipUserSide?: boolean;
 }): Promise<WriteBackResult> {
   const { db, sessionId } = opts;
   const now = opts.now ?? Date.now();
   const learned: ExtractedFact[] = [];
   let rolledSummary = false;
 
-  const userMsgId = db.logMessage(
-    sessionId,
-    'user',
-    opts.userText,
-    estimateTokens(opts.userText),
-    now
-  );
-  db.logMessage(
+  const userMsgId: number | null = opts.skipUserSide
+    ? null
+    : db.logMessage(sessionId, 'user', opts.userText, estimateTokens(opts.userText), now);
+  const assistantMsgId = db.logMessage(
     sessionId,
     'assistant',
     opts.assistantText,
@@ -230,22 +242,38 @@ export async function writeBackTurn(opts: {
   );
 
   try {
-    let chunkId: number | undefined;
-    if (opts.embedder.dim === db.vectorDim) {
-      const vec = await cachedEmbed(db, opts.embedder, opts.userText, now);
-      chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
-      db.setChunkEmbedding(chunkId, vec);
-    } else {
-      chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
+    if (userMsgId !== null) {
+      let chunkId: number | undefined;
+      if (opts.embedder.dim === db.vectorDim) {
+        const vec = await cachedEmbed(db, opts.embedder, opts.userText, now);
+        chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
+        db.setChunkEmbedding(chunkId, vec);
+      } else {
+        chunkId = db.addChunk('turn', opts.userText, userMsgId, now);
+      }
+      extractAndStoreGraph(db, opts.userText, userMsgId, chunkId, now);
     }
-    extractAndStoreGraph(db, opts.userText, userMsgId, chunkId, now);
-    extractAndStoreGraph(db, opts.assistantText, null, undefined, now);
+    // The assistant side becomes a chunk too, or recall misses
+    // assistant-supplied info (names, figures, decisions).
+    let assistantChunkId: number | undefined;
+    if (opts.assistantText.trim()) {
+      if (opts.embedder.dim === db.vectorDim) {
+        const assistantVec = await cachedEmbed(db, opts.embedder, opts.assistantText, now);
+        assistantChunkId = db.addChunk('turn', opts.assistantText, assistantMsgId, now);
+        db.setChunkEmbedding(assistantChunkId, assistantVec);
+      } else {
+        assistantChunkId = db.addChunk('turn', opts.assistantText, assistantMsgId, now);
+      }
+    }
+    extractAndStoreGraph(db, opts.assistantText, assistantMsgId, assistantChunkId, now);
   } catch {
     // Retrieval degrades; the log above is intact.
   }
 
   try {
-    learned.push(...learnFacts(db, opts.userText, userMsgId, now));
+    if (userMsgId !== null) {
+      learned.push(...learnFacts(db, opts.userText, userMsgId, now));
+    }
     learned.push(...learnFacts(db, opts.assistantText, userMsgId, now));
   } catch {
     // Facts are a bonus, not the turn.
@@ -263,6 +291,8 @@ export async function writeBackTurn(opts: {
   try {
     db.pruneChunks();
     db.pruneSearchCache(now);
+    db.pruneMessages(sessionId);
+    db.pruneGraph();
   } catch {
     // Caps can wait for the next turn.
   }

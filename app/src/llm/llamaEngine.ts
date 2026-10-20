@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { SeedMessage } from './useAssistant';
+import { Platform } from 'react-native';
+import type { SeedMessage } from './useAssistant';
+import { CLASSIFY_MAX_NEW_TOKENS, CLASSIFY_SYSTEM_PROMPT, parseClassifyIntent } from './classify';
+import type { IntentKind } from '../memory/rewrite';
 
 /**
  * Fallback inference engine for GGUF models outside the ExecuTorch catalog
@@ -50,6 +53,53 @@ export function isLlamaRnAvailable(): boolean {
   );
 }
 
+/** Conservative fallback context when the model won't report its own. */
+const DEFAULT_N_CTX = 2048;
+/** Ceiling: phone KV-cache memory is the real constraint, not the GGUF header. */
+const MAX_N_CTX = 8192;
+/** Floor: below this the system prompt plus one turn doesn't fit. */
+const MIN_N_CTX = 1024;
+
+/**
+ * Derives context params from the model file and the device instead of
+ * hardcoding them. n_ctx comes from the GGUF metadata's trained context
+ * length (clamped to a phone-safe window); n_gpu_layers follows the
+ * platform — llama.rn documents GPU layers as iOS-only, so Android asks
+ * for none rather than 99 layers no backend can honor.
+ */
+export function resolveLlamaContextParams(
+  modelInfo: unknown,
+  platformOs: string = Platform.OS
+): { n_ctx: number; n_gpu_layers: number } {
+  let trained: number | undefined;
+  if (modelInfo && typeof modelInfo === 'object') {
+    const info = modelInfo as Record<string, unknown>;
+    for (const key of ['n_ctx_train', 'context_length', 'llama.context_length']) {
+      const value = info[key];
+      if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+        trained = value;
+        break;
+      }
+    }
+  }
+  const n_ctx = Math.min(MAX_N_CTX, Math.max(MIN_N_CTX, Math.floor(trained ?? DEFAULT_N_CTX)));
+  return { n_ctx, n_gpu_layers: platformOs === 'ios' ? 99 : 0 };
+}
+
+async function readModelInfo(
+  mod: Record<string, any>,
+  modelUri: string
+): Promise<Record<string, unknown> | null> {
+  const loader = mod.loadLlamaModelInfo ?? mod.default?.loadLlamaModelInfo;
+  if (typeof loader !== 'function') return null;
+  try {
+    const info = await loader(modelUri);
+    return info && typeof info === 'object' ? (info as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function initContext(modelUri: string): Promise<any> {
   const mod = getLlamaModule();
   if (!mod) throw new Error('llama.rn is not installed in this build.');
@@ -60,54 +110,119 @@ async function initContext(modelUri: string): Promise<any> {
   if (typeof init !== 'function') {
     throw new Error('This llama.rn version exposes no known initializer.');
   }
-  return await init({ model: modelUri, n_ctx: 4096, n_gpu_layers: 99 });
+  const modelInfo = await readModelInfo(mod, modelUri);
+  return await init({ model: modelUri, ...resolveLlamaContextParams(modelInfo) });
 }
 
-function readToken(chunk: unknown): string {
+/**
+ * Token text from a completion callback chunk. Current llama.rn emits
+ * `{ token }`, but the shape has drifted across versions, so the known
+ * historical field names are probed before giving up.
+ */
+export function readToken(chunk: unknown): string {
   if (typeof chunk === 'string') return chunk;
   if (chunk && typeof chunk === 'object') {
-    const token = (chunk as Record<string, unknown>).token;
-    return typeof token === 'string' ? token : '';
+    const record = chunk as Record<string, unknown>;
+    for (const key of ['token', 'text', 'content', 'delta']) {
+      const value = record[key];
+      if (typeof value === 'string' && value) return value;
+    }
   }
   return '';
 }
+
+/** Which completion shape a context accepted — remembered so later turns skip the probe. */
+type CompletionForm = 'messages' | 'prompt';
+const completionFormCache = new WeakMap<object, CompletionForm>();
 
 /**
  * Runs one turn against an initialized context. Tries the chat-messages form
  * first, falls back to a plain-prompt form, because different `llama.rn`
  * versions accept different shapes. Returns the full response text (also
  * streamed through `onToken`) so the caller can extend its history.
+ *
+ * The first attempt's tokens are buffered, not streamed: if it fails partway
+ * and the fallback runs, streaming both would concatenate a partial reply
+ * with the retry into a duplicated answer. Once a form has proven itself for
+ * a context, later turns stream it live.
  */
-async function generate(
+export async function generate(
   ctx: any,
   systemPrompt: string,
   history: SeedMessage[],
   text: string,
-  onToken: (token: string) => void
+  onToken: (token: string) => void,
+  opts?: { nPredict?: number }
 ): Promise<string> {
   if (!ctx || typeof ctx.completion !== 'function') {
     throw new Error('This llama.rn version has no completion API this adapter knows.');
   }
-  let full = '';
-  const emit = (chunk: unknown) => {
-    const token = readToken(chunk);
-    if (token) {
-      full += token;
-      onToken(token);
-    }
-  };
+  const nPredict = opts?.nPredict ?? 512;
   const messages = [
     { role: 'system', content: systemPrompt },
     ...history.map((m) => ({ role: m.role, content: m.content })),
     { role: 'user', content: text },
   ];
-  try {
-    await ctx.completion({ messages, n_predict: 512 }, emit);
-    return full;
-  } catch {
+  const runForm = async (form: CompletionForm, emit: (chunk: unknown) => void): Promise<void> => {
+    if (form === 'messages') {
+      await ctx.completion({ messages, n_predict: nPredict }, emit);
+      return;
+    }
     const transcript = messages.map((m) => `${m.role}: ${m.content}`).join('\n\n');
-    await ctx.completion({ prompt: `${transcript}\n\nassistant:`, n_predict: 512 }, emit);
+    await ctx.completion({ prompt: `${transcript}\n\nassistant:`, n_predict: nPredict }, emit);
+  };
+
+  const known = completionFormCache.get(ctx);
+  if (known) {
+    let full = '';
+    await runForm(known, (chunk: unknown) => {
+      const token = readToken(chunk);
+      if (token) {
+        full += token;
+        onToken(token);
+      }
+    });
     return full;
+  }
+
+  let buffered = '';
+  const buffer = (chunk: unknown) => {
+    buffered += readToken(chunk);
+  };
+  try {
+    await runForm('messages', buffer);
+  } catch {
+    // The messages form isn't supported (or failed before producing anything
+    // usable): discard the partial buffer and retry as a plain prompt.
+    buffered = '';
+    await runForm('prompt', buffer);
+    completionFormCache.set(ctx, 'prompt');
+    if (buffered) onToken(buffered);
+    return buffered;
+  }
+  completionFormCache.set(ctx, 'messages');
+  if (buffered) onToken(buffered);
+  return buffered;
+}
+
+/**
+ * Stops an in-flight completion. Current llama.rn exposes `stopCompletion`,
+ * but the name has drifted across versions — every known spelling is probed
+ * so stop degrades to a no-op only when none exists.
+ */
+export function stopLlamaContext(ctx: unknown): void {
+  if (!ctx || typeof ctx !== 'object') return;
+  const record = ctx as Record<string, unknown>;
+  for (const key of ['stopCompletion', 'stop', 'cancel', 'abort']) {
+    const fn = record[key];
+    if (typeof fn === 'function') {
+      try {
+        (fn as () => unknown).call(record);
+      } catch {
+        // Ignore teardown errors.
+      }
+      return;
+    }
   }
 }
 
@@ -119,6 +234,8 @@ export interface LlamaSession {
   sendMessage: ((text: string, onToken: (token: string) => void) => Promise<void>) | undefined;
   stop: (() => void) | undefined;
   modelLabel: string;
+  /** One-shot intent label (see AssistantSessionValue.classify). History-free. */
+  classify?: (text: string) => Promise<IntentKind>;
 }
 
 /**
@@ -141,6 +258,9 @@ export function useLlamaAssistant(
   const ctxRef = useRef<any>(null);
   const historyRef = useRef<SeedMessage[]>(seed);
   const systemRef = useRef(systemPrompt);
+  // One context holds one conversation: concurrent sends would interleave
+  // tokens into historyRef and corrupt it, so the second send is rejected.
+  const busyRef = useRef(false);
   useEffect(() => {
     systemRef.current = systemPrompt;
   }, [systemPrompt]);
@@ -184,19 +304,38 @@ export function useLlamaAssistant(
   const sendMessage = useCallback(async (text: string, onToken: (token: string) => void) => {
     const ctx = ctxRef.current;
     if (!ctx) throw new Error('Custom model is not ready yet.');
-    const response = await generate(ctx, systemRef.current, historyRef.current, text, onToken);
-    historyRef.current = [
-      ...historyRef.current,
-      { role: 'user', content: text },
-      { role: 'assistant', content: response },
-    ];
+    if (busyRef.current) throw new Error('A reply is already generating.');
+    busyRef.current = true;
+    try {
+      const response = await generate(ctx, systemRef.current, historyRef.current, text, onToken);
+      historyRef.current = [
+        ...historyRef.current,
+        { role: 'user', content: text },
+        { role: 'assistant', content: response },
+      ];
+    } finally {
+      busyRef.current = false;
+    }
   }, []);
 
   const stop = useCallback(() => {
+    stopLlamaContext(ctxRef.current);
+  }, []);
+
+  const classify = useCallback(async (text: string): Promise<IntentKind> => {
+    const ctx = ctxRef.current;
+    if (!ctx) throw new Error('Custom model is not ready yet.');
+    if (busyRef.current) throw new Error('A reply is already generating.');
+    busyRef.current = true;
     try {
-      ctxRef.current?.stopCompletion?.();
-    } catch {
-      // Ignore.
+      // Empty history: the classifier prompt is self-contained, and nothing
+      // here may leak into the chat transcript.
+      const reply = await generate(ctx, CLASSIFY_SYSTEM_PROMPT, [], text, () => undefined, {
+        nPredict: CLASSIFY_MAX_NEW_TOKENS,
+      });
+      return parseClassifyIntent(reply);
+    } finally {
+      busyRef.current = false;
     }
   }, []);
 
@@ -207,5 +346,6 @@ export function useLlamaAssistant(
     sendMessage: isReady ? sendMessage : undefined,
     stop,
     modelLabel,
+    classify: isReady ? classify : undefined,
   };
 }

@@ -70,6 +70,14 @@ keys, shareable links. New `server/` dir; app unchanged when signed out.
 | B3 | Sync + share API (cursors + tombstones, LWW, share create/revoke/resolve, no-apiKeys negative test) | ✅ Done — after review fix: `memory_notes` is now `TEXT id` + `(user_id, id)` PK like threads (client ids are `mem-<hex>`, old UUID PK broke inserts and collided across users) |
 | B4 | App: AuthScreen, token storage, sync engine, share/import, Settings delete-account | ✅ Done (AuthScreen, SecureStore tokens, offline queue, share/import, Settings delete; needs two-device run) |
 
+## Website / docs follow-ups (audit 2026-10-20 logical-flow review)
+
+| # | Item | Traces to | Status |
+|---|------|-----------|--------|
+| W1 | Blog + changelog routes for the 8 planned SEO posts and weekly changelog (`docs/marketing.md` §5, §4) — site ships home + privacy + 404 only | audit 2026-10-20-logical-flow-review (website MISSING-UI) | ✅ Done (8 posts + changelog + sitemap/nav, static, no new deps) |
+| W2 | In-app "Send feedback" email link (`mailto:` entry in app Settings; promised by `docs/marketing.md` §8) — trivial link, but app-owned UI so scheduled here rather than in the website pass | audit 2026-10-20-logical-flow-review (website MISSING-UI) | ✅ Done (Settings row + CONTACT_EMAIL + placeholder gating) |
+| W3 | Beta waitlist signup: replace the bare `mailto:` CTA (`website/src/lib/site.ts`) with a form + confirmation + signup tracking once a backend or form provider is chosen | audit 2026-10-20-logical-flow-review (website P2) | 🟡 Partial — validated form + confirmation shipped (mailto-compose, zero tracking); server-side signup tracking still needs a form provider decision |
+
 ## Intentionally deferred (not gaps)
 
 App-store submission items (privacy policy URL, Data Safety / App Privacy

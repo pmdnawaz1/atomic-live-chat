@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Linking, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import { PERSONAS } from '../personas';
 import { getRecommendedModelForPersona } from '../models/catalog';
@@ -14,14 +15,35 @@ import { PersonaId, SearchProviderId } from '../types';
 import { useTheme } from '../theme';
 import AuthScreen from '../account/AuthScreen';
 import { useSessionStore } from '../sync/sessionStore';
-import { useSyncStore, deleteAccountEverywhere, importFromLink, syncNow } from '../sync/syncEngine';
+import {
+  useSyncStore,
+  deleteAccountEverywhere,
+  importFromLink,
+  listShareLinks,
+  revokeShareLink,
+  syncNow,
+} from '../sync/syncEngine';
+import type { ShareListItem } from '../sync/api';
 import ScreenHeader from '../ui/ScreenHeader';
 import { ListGroup, ListRow } from '../ui/Sheet';
 import { IconButton, type IconName } from '../ui/Icon';
 import type { Appearance } from '../store/settingsStore';
 import { applyBackup, BackupError, exportEverything, pickBackupFile } from '../backup';
-import { PRIVACY_POLICY_URL } from '../config';
-import { clearTurnTraces, getTurnTraces } from '../logging/traceLogger';
+import {
+  CONTACT_EMAIL,
+  isContactConfigured,
+  isPrivacyPolicyConfigured,
+  PRIVACY_POLICY_URL,
+} from '../config';
+import { clearTurnTraces } from '../logging/traceLogger';
+import { useTurnTraces } from '../logging/useTurnTraces';
+import {
+  backupResultAlert,
+  getKeyDraft,
+  resolveFieldLabel,
+  setKeyDraft,
+  type KeyDrafts,
+} from './settingsLogic';
 import TraceSheet from '../chat/TraceSheet';
 
 import type { RootStackParamList } from '../navigation/RootNavigator';
@@ -37,6 +59,7 @@ function Field({
   onChangeText,
   onSubmit,
   placeholder,
+  label,
   secure,
   autoCapitalize = 'none',
 }: {
@@ -44,10 +67,14 @@ function Field({
   onChangeText: (v: string) => void;
   onSubmit: () => void;
   placeholder: string;
+  /** Screen-reader label; defaults to the placeholder. */
+  label?: string;
   secure?: boolean;
   autoCapitalize?: 'none' | 'sentences';
 }) {
   const theme = useTheme();
+  const [hidden, setHidden] = useState(true);
+  const accessibilityLabel = resolveFieldLabel(label, placeholder);
   return (
     <View style={styles.fieldRow}>
       <TextInput
@@ -59,13 +86,23 @@ function Field({
         placeholderTextColor={theme.textFaint}
         autoCapitalize={autoCapitalize}
         autoCorrect={autoCapitalize !== 'none'}
-        secureTextEntry={secure}
+        secureTextEntry={secure && hidden}
         returnKeyType="done"
+        accessibilityLabel={accessibilityLabel}
       />
+      {secure ? (
+        <IconButton
+          name={hidden ? 'eye-outline' : 'eye-off-outline'}
+          size={20}
+          label={hidden ? `Show ${accessibilityLabel}` : `Hide ${accessibilityLabel}`}
+          color={theme.textMuted}
+          onPress={() => setHidden((h) => !h)}
+        />
+      ) : null}
       <IconButton
         name="arrow-up-circle"
         size={26}
-        label="Save"
+        label={`Save ${accessibilityLabel}`}
         disabled={!value.trim()}
         onPress={onSubmit}
       />
@@ -76,33 +113,96 @@ function Field({
 export default function SettingsScreen() {
   const theme = useTheme();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const route = useRoute<RouteProp<RootStackParamList, 'Settings'>>();
   const activePersonaId = useSettingsStore((s) => s.activePersonaId);
   const setActivePersona = useSettingsStore((s) => s.setActivePersona);
   const searchProviderId = useSettingsStore((s) => s.searchProviderId);
   const setSearchProvider = useSettingsStore((s) => s.setSearchProvider);
   const apiKeys = useSettingsStore((s) => s.apiKeys);
   const setApiKey = useSettingsStore((s) => s.setApiKey);
+  const clearApiKey = useSettingsStore((s) => s.clearApiKey);
   const setActiveThread = useChatStore((s) => s.setActiveThread);
   const threadCount = useChatStore((s) => s.threads.length);
   const deleteAllThreads = useChatStore((s) => s.deleteAllThreads);
   const appearance = useSettingsStore((s) => s.appearance);
   const setAppearance = useSettingsStore((s) => s.setAppearance);
 
-  const [keyDraft, setKeyDraft] = useState('');
+  // Per-provider drafts: a key typed for one provider is never carried over
+  // to (or saved onto) another after a provider switch.
+  const [keyDrafts, setKeyDrafts] = useState<KeyDrafts>({});
   const [noteDraft, setNoteDraft] = useState('');
   const [importDraft, setImportDraft] = useState('');
+  const [editingNoteIndex, setEditingNoteIndex] = useState<number | null>(null);
+  const [noteEditDraft, setNoteEditDraft] = useState('');
 
   const pinnedNotes = useMemoryStore((s) => s.pinnedNotes);
   const addNote = useMemoryStore((s) => s.addNote);
+  const updateNote = useMemoryStore((s) => s.updateNote);
   const removeNote = useMemoryStore((s) => s.removeNote);
 
+  const traces = useTurnTraces();
+
   const provider = SEARCH_PROVIDERS[searchProviderId];
+  const keyDraft = getKeyDraft(keyDrafts, searchProviderId);
+  const providerShortName = provider.label.split(' ')[0];
+  const savedKey = provider.requiresApiKey ? apiKeys[searchProviderId] : undefined;
 
   const sessionUserId = useSessionStore((s) => s.userId);
+  const serverBaseUrl = useSessionStore((s) => s.baseUrl);
   const syncStatus = useSyncStore((s) => s.status);
   const lastSyncedAtMs = useSyncStore((s) => s.lastSyncedAtMs);
   const [deleting, setDeleting] = useState(false);
   const [traceVisible, setTraceVisible] = useState(false);
+  const [sharesResult, setSharesResult] = useState<{
+    user: string | null;
+    items: ShareListItem[];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!sessionUserId) return;
+    let cancelled = false;
+    listShareLinks()
+      .then((items) => {
+        if (!cancelled) setSharesResult({ user: sessionUserId, items });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionUserId]);
+
+  // The list is keyed by the user it was fetched for, so sign-out (or a user
+  // switch) reads as empty/loading until its own fetch answers — the effect
+  // above only setStates from async callbacks.
+  const shares = sharesResult?.user === sessionUserId ? sharesResult.items : [];
+  const sharesLoading = sessionUserId !== null && sharesResult?.user !== sessionUserId;
+
+  const confirmRevokeShare = (token: string) => {
+    Alert.alert('Revoke this link?', 'Anyone with the link will stop being able to open it.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Revoke link',
+        style: 'destructive',
+        onPress: () => {
+          revokeShareLink(token)
+            .then(() => {
+              setSharesResult((prev) =>
+                prev && prev.user === sessionUserId
+                  ? { user: prev.user, items: prev.items.filter((s) => s.token !== token) }
+                  : prev
+              );
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            })
+            .catch((err: unknown) => {
+              Alert.alert(
+                'Revoke failed',
+                err instanceof Error ? err.message : 'Could not revoke the link.'
+              );
+            });
+        },
+      },
+    ]);
+  };
 
   const confirmDeleteAccount = () => {
     Alert.alert(
@@ -138,12 +238,10 @@ export default function SettingsScreen() {
     setBackupBusy('export');
     try {
       const { result, chats } = await exportEverything();
-      if (result === 'saved') {
+      const alert = backupResultAlert(result, chats);
+      if (alert) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Alert.alert(
-          'Backup saved',
-          `${chats} chat${chats === 1 ? '' : 's'}, your memory and preferences were saved to the folder you picked.`
-        );
+        Alert.alert(alert.title, alert.body);
       }
     } catch (e) {
       Alert.alert('Backup failed', (e as Error).message);
@@ -208,10 +306,10 @@ export default function SettingsScreen() {
     );
   };
 
-  const importLink = () => {
-    const link = importDraft.trim();
-    if (!link) return;
-    importFromLink(link)
+  const importLink = (link?: string) => {
+    const trimmed = (link ?? importDraft).trim();
+    if (!trimmed) return;
+    importFromLink(trimmed)
       .then((newId) => {
         setImportDraft('');
         setActiveThread(newId);
@@ -225,6 +323,63 @@ export default function SettingsScreen() {
           err instanceof Error ? err.message : 'Could not import from that link.'
         );
       });
+  };
+
+  // Deep link (`personalsmartai://settings?importUrl=…`): prefill the import
+  // field and run the import once. Resolve is public, so this stays ungated
+  // on sign-in — same as the manual field.
+  const deepLinkImport = route.params?.importUrl;
+  const deepLinkHandled = useRef<string | null>(null);
+  useEffect(() => {
+    if (!deepLinkImport || deepLinkHandled.current === deepLinkImport) return;
+    deepLinkHandled.current = deepLinkImport;
+    setImportDraft(deepLinkImport);
+    importLink(deepLinkImport);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deepLinkImport]);
+
+  const submitKeyDraft = () => {
+    if (!keyDraft.trim()) return;
+    try {
+      setApiKey(searchProviderId, keyDraft.trim());
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (err) {
+      Alert.alert(
+        'Could not save key',
+        err instanceof Error ? err.message : 'The key could not be saved on this device.'
+      );
+      return;
+    }
+    setKeyDrafts((drafts) => setKeyDraft(drafts, searchProviderId, ''));
+  };
+
+  const confirmClearApiKey = () => {
+    Alert.alert(
+      `Remove ${providerShortName} key?`,
+      'Web search will fall back to keyless results.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove key',
+          style: 'destructive',
+          onPress: () => {
+            clearApiKey(searchProviderId);
+            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          },
+        },
+      ]
+    );
+  };
+
+  const submitNoteEdit = () => {
+    if (editingNoteIndex === null) return;
+    if (noteEditDraft.trim()) {
+      updateNote(editingNoteIndex, noteEditDraft);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    }
+    // An emptied field cancels the edit; delete stays on the trash button.
+    setEditingNoteIndex(null);
+    setNoteEditDraft('');
   };
 
   const syncSubtitle =
@@ -283,20 +438,25 @@ export default function SettingsScreen() {
           {provider.requiresApiKey ? (
             <Field
               value={keyDraft}
-              onChangeText={setKeyDraft}
-              placeholder={
-                apiKeys[searchProviderId]
-                  ? `${provider.label.split(' ')[0]} key saved — paste to replace`
-                  : `Paste your ${provider.label.split(' ')[0]} API key`
+              onChangeText={(text) =>
+                setKeyDrafts((drafts) => setKeyDraft(drafts, searchProviderId, text))
               }
+              placeholder={
+                savedKey
+                  ? `${providerShortName} key saved — paste to replace`
+                  : `Paste your ${providerShortName} API key`
+              }
+              label={`${providerShortName} API key`}
               secure
-              onSubmit={() => {
-                if (keyDraft.trim()) {
-                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                  setApiKey(searchProviderId, keyDraft.trim());
-                }
-                setKeyDraft('');
-              }}
+              onSubmit={submitKeyDraft}
+            />
+          ) : null}
+          {savedKey ? (
+            <ListRow
+              icon="trash-outline"
+              title={`Remove ${providerShortName} key`}
+              destructive
+              onPress={confirmClearApiKey}
             />
           ) : null}
         </ListGroup>
@@ -305,26 +465,43 @@ export default function SettingsScreen() {
           title="Memory"
           footer="Pinned facts ride along with every reply and survive compaction."
         >
-          {pinnedNotes.map((note, i) => (
-            <ListRow
-              key={`${i}-${note}`}
-              icon="bookmark-outline"
-              title={note}
-              right={
-                <IconButton
-                  name="trash-outline"
-                  size={18}
-                  label={`Remove memory note ${i + 1}`}
-                  color={theme.textMuted}
-                  onPress={() => removeNote(i)}
-                />
-              }
-            />
-          ))}
+          {pinnedNotes.map((note, i) =>
+            editingNoteIndex === i ? (
+              <Field
+                key={`editing-${i}`}
+                value={noteEditDraft}
+                onChangeText={setNoteEditDraft}
+                placeholder="Edit memory note"
+                label={`Edit memory note ${i + 1}`}
+                autoCapitalize="sentences"
+                onSubmit={submitNoteEdit}
+              />
+            ) : (
+              <ListRow
+                key={`${i}-${note}`}
+                icon="bookmark-outline"
+                title={note}
+                onPress={() => {
+                  setEditingNoteIndex(i);
+                  setNoteEditDraft(note);
+                }}
+                right={
+                  <IconButton
+                    name="trash-outline"
+                    size={18}
+                    label={`Remove memory note ${i + 1}`}
+                    color={theme.textMuted}
+                    onPress={() => removeNote(i)}
+                  />
+                }
+              />
+            )
+          )}
           <Field
             value={noteDraft}
             onChangeText={setNoteDraft}
             placeholder="Add a fact, e.g. I'm vegetarian"
+            label="Add a memory note"
             autoCapitalize="sentences"
             onSubmit={() => {
               if (noteDraft.trim()) {
@@ -336,16 +513,52 @@ export default function SettingsScreen() {
           />
         </ListGroup>
 
-        {sessionUserId ? (
-          <ListGroup title="Shared chats" footer="Paste a share link to import a read-only copy.">
-            <Field
-              value={importDraft}
-              onChangeText={setImportDraft}
-              placeholder="Paste share link"
-              onSubmit={importLink}
+        <ListGroup
+          title="Shared chats"
+          footer={
+            sessionUserId
+              ? 'Paste a share link to import a read-only copy. Links you created are listed below — tap one to copy it again.'
+              : 'Paste a share link to import a read-only copy. Sign in to see and revoke the links you created.'
+          }
+        >
+          <Field
+            value={importDraft}
+            onChangeText={setImportDraft}
+            placeholder="Paste share link"
+            label="Share link to import"
+            onSubmit={() => importLink()}
+          />
+          {sessionUserId
+            ? shares.map((share) => (
+                <ListRow
+                  key={share.token}
+                  icon="link-outline"
+                  title={`Share link · ${new Date(share.createdAt).toLocaleDateString()}`}
+                  subtitle={`${serverBaseUrl}${share.url}`}
+                  onPress={() => {
+                    Clipboard.setStringAsync(`${serverBaseUrl}${share.url}`).catch(() => undefined);
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                  }}
+                  right={
+                    <IconButton
+                      name="trash-outline"
+                      size={18}
+                      label="Revoke share link"
+                      color={theme.danger}
+                      onPress={() => confirmRevokeShare(share.token)}
+                    />
+                  }
+                />
+              ))
+            : null}
+          {sessionUserId && shares.length === 0 ? (
+            <ListRow
+              icon="link-outline"
+              title={sharesLoading ? 'Loading links…' : 'No share links yet'}
+              disabled
             />
-          </ListGroup>
-        ) : null}
+          ) : null}
+        </ListGroup>
 
         <ListGroup
           title="Diagnostics & Traces"
@@ -354,11 +567,11 @@ export default function SettingsScreen() {
           <ListRow
             icon="analytics-outline"
             title="Pipeline execution traces"
-            subtitle={`${getTurnTraces().length} turn trace(s) recorded`}
+            subtitle={`${traces.length} turn trace(s) recorded`}
             chevron
             onPress={() => setTraceVisible(true)}
           />
-          {getTurnTraces().length > 0 ? (
+          {traces.length > 0 ? (
             <ListRow
               icon="trash-outline"
               title="Clear execution traces"
@@ -402,12 +615,26 @@ export default function SettingsScreen() {
             chevron
             onPress={() => navigation.navigate('Browser')}
           />
-          <ListRow
-            icon="shield-checkmark-outline"
-            title="Privacy policy"
-            chevron
-            onPress={() => navigation.navigate('Browser', { url: PRIVACY_POLICY_URL })}
-          />
+          {isPrivacyPolicyConfigured() ? (
+            <ListRow
+              icon="shield-checkmark-outline"
+              title="Privacy policy"
+              chevron
+              onPress={() => navigation.navigate('Browser', { url: PRIVACY_POLICY_URL })}
+            />
+          ) : null}
+          {isContactConfigured() ? (
+            <ListRow
+              icon="mail-outline"
+              title="Send feedback"
+              chevron
+              onPress={() =>
+                Linking.openURL(
+                  `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent('App feedback')}`
+                ).catch(() => Alert.alert('No mail app', `Email us at ${CONTACT_EMAIL} instead.`))
+              }
+            />
+          ) : null}
         </ListGroup>
 
         <ListGroup
@@ -455,7 +682,7 @@ export default function SettingsScreen() {
       </ScrollView>
       <TraceSheet
         visible={traceVisible}
-        allTraces={getTurnTraces()}
+        allTraces={traces}
         onClose={() => setTraceVisible(false)}
       />
     </SafeAreaView>

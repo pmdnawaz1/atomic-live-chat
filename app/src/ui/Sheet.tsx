@@ -157,13 +157,10 @@ export function ListRow({
         </View>
       ) : null}
       <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, { color }]} numberOfLines={1}>
-          {title}
-        </Text>
+        {/* Title/subtitle wrap freely: at large Dynamic Type sizes the min-height row grows instead of truncating. */}
+        <Text style={[styles.rowTitle, { color }]}>{title}</Text>
         {subtitle ? (
-          <Text style={[styles.rowSubtitle, { color: theme.textMuted }]} numberOfLines={2}>
-            {subtitle}
-          </Text>
+          <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>{subtitle}</Text>
         ) : null}
       </View>
       {value ? (

@@ -23,6 +23,14 @@ export const MAX_CHUNKS = 5000;
 export const MAX_EMBED_CACHE_ROWS = 2000;
 export const MAX_SEMANTIC_CACHE_ROWS = 200;
 
+/** Cap on message rows kept per session: the rolling summary holds older turns. */
+export const MAX_MESSAGES_PER_SESSION = 2000;
+
+/** Caps on the MRGraph tables, oldest-first (see `MemoryDb.pruneGraph`). */
+export const MAX_ENTITIES = 5000;
+export const MAX_TRIPLETS = 10000;
+export const MAX_ENTITY_LINKS = 20000;
+
 /**
  * One statement per entry — drivers execute a single statement per call, and
  * this keeps op-sqlite and better-sqlite3 behavior identical.

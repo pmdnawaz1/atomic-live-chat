@@ -139,6 +139,54 @@ describe("sync: settings upsert and pull-by-cursor", () => {
     });
   });
 
+  it("trails the pull cursor so backdated rows are re-fetched, not skipped", async () => {
+    await withApp(async (app) => {
+      const { accessToken } = await register(app);
+      const headers = authHeaders(accessToken);
+
+      // A row committed now but stamped 30s in the past (slow client clock).
+      const rowMs = Date.now() - 30_000;
+      const push = await app.inject({
+        method: "PUT",
+        url: "/v1/sync/threads",
+        headers,
+        payload: {
+          threads: [
+            {
+              id: "backdated",
+              payload: { title: "t" },
+              updatedAt: new Date(rowMs).toISOString(),
+            },
+          ],
+        },
+      });
+      expect(push.statusCode).toBe(200);
+
+      const full = await app.inject({
+        method: "GET",
+        url: "/v1/sync/pull",
+        headers,
+      });
+      expect(full.statusCode).toBe(200);
+      const fullBody = full.json() as {
+        threads: Array<{ id: string }>;
+        serverTime: string;
+      };
+      expect(fullBody.threads.map((t) => t.id)).toContain("backdated");
+      // The cursor trails the row, so the next incremental pull overlaps it.
+      expect(Date.parse(fullBody.serverTime)).toBeLessThan(rowMs);
+
+      const inc = await app.inject({
+        method: "GET",
+        url: `/v1/sync/pull?since=${encodeURIComponent(fullBody.serverTime)}`,
+        headers,
+      });
+      expect(inc.statusCode).toBe(200);
+      const incBody = inc.json() as { threads: Array<{ id: string }> };
+      expect(incBody.threads.map((t) => t.id)).toContain("backdated");
+    });
+  });
+
   it("requires auth and validates bodies", async () => {
     await withApp(async (app) => {
       const anon = await app.inject({
@@ -506,6 +554,128 @@ describe("share: create / resolve / revoke / snapshot page", () => {
       const gonePage = await app.inject({ method: "GET", url: `/s/${token}` });
       expect(gonePage.statusCode).toBe(404);
       expect(gonePage.headers["content-type"]).toContain("text/html");
+    });
+  });
+
+  it("refuses to snapshot a deleted (tombstoned) thread", async () => {
+    await withApp(async (app) => {
+      const { accessToken } = await register(app);
+      const headers = authHeaders(accessToken);
+      const put = (threads: unknown) =>
+        app.inject({
+          method: "PUT",
+          url: "/v1/sync/threads",
+          headers,
+          payload: { threads },
+        });
+
+      await put([
+        {
+          id: "doomed",
+          payload: { title: "doomed" },
+          updatedAt: "2026-09-22T00:00:00.000Z",
+        },
+      ]);
+      const live = await app.inject({
+        method: "POST",
+        url: "/v1/share",
+        headers,
+        payload: { threadId: "doomed" },
+      });
+      expect(live.statusCode).toBe(201);
+
+      await put([
+        {
+          id: "doomed",
+          payload: { title: "doomed" },
+          updatedAt: "2026-09-22T01:00:00.000Z",
+          deletedAt: "2026-09-22T01:00:00.000Z",
+        },
+      ]);
+      const stale = await app.inject({
+        method: "POST",
+        url: "/v1/share",
+        headers,
+        payload: { threadId: "doomed" },
+      });
+      expectCode(stale, 404, "NOT_FOUND");
+    });
+  });
+
+  it("lists the owner's live shares for management UI", async () => {
+    await withApp(async (app) => {
+      const owner = await register(app);
+      const stranger = await register(app);
+      const headers = authHeaders(owner.accessToken);
+
+      await app.inject({
+        method: "PUT",
+        url: "/v1/sync/threads",
+        headers,
+        payload: {
+          threads: [
+            {
+              id: "listable",
+              payload: { title: "listable" },
+              updatedAt: "2026-09-22T00:00:00.000Z",
+            },
+          ],
+        },
+      });
+      const first = await app.inject({
+        method: "POST",
+        url: "/v1/share",
+        headers,
+        payload: { threadId: "listable" },
+      });
+      const second = await app.inject({
+        method: "POST",
+        url: "/v1/share",
+        headers,
+        payload: { threadId: "listable" },
+      });
+      const tokenA = (first.json() as { token: string }).token;
+      const tokenB = (second.json() as { token: string }).token;
+      expect(tokenA).not.toBe(tokenB);
+
+      const revoked = await app.inject({
+        method: "DELETE",
+        url: `/v1/share/${tokenA}`,
+        headers,
+      });
+      expect(revoked.statusCode).toBe(200);
+
+      const list = await app.inject({
+        method: "GET",
+        url: "/v1/share",
+        headers,
+      });
+      expect(list.statusCode).toBe(200);
+      const shares = (
+        list.json() as {
+          shares: Array<{
+            token: string;
+            url: string;
+            threadId: string | null;
+            createdAt: string;
+          }>;
+        }
+      ).shares;
+      expect(shares.map((s) => s.token)).toEqual([tokenB]);
+      expect(shares[0]?.url).toBe(`/s/${tokenB}`);
+      expect(shares[0]?.threadId).toBe("listable");
+      expect(typeof shares[0]?.createdAt).toBe("string");
+
+      const foreign = await app.inject({
+        method: "GET",
+        url: "/v1/share",
+        headers: authHeaders(stranger.accessToken),
+      });
+      expect(foreign.statusCode).toBe(200);
+      expect((foreign.json() as { shares: unknown[] }).shares).toEqual([]);
+
+      const anon = await app.inject({ method: "GET", url: "/v1/share" });
+      expectCode(anon, 401, "UNAUTHORIZED");
     });
   });
 

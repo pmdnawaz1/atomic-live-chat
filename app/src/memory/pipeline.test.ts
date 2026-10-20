@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { openTestDriver } from './__testutil__/betterSqlite3Driver';
 import { MemoryDb } from './store';
 import { HashEmbedder, cachedEmbed } from './embed';
@@ -54,6 +54,68 @@ describe('planTurn', () => {
     });
     expect(plan).toMatchObject({ intent: 'memory_recall', memories: [] });
     expect(plan.summary).toBeUndefined();
+  });
+
+  it('keeps durable facts when graph retrieval throws', async () => {
+    const db = openDb();
+    const embedder = new HashEmbedder();
+    db.upsertFact('reply language', 'Hindi', null, 100);
+    const working = db.getGraphNeighborhood;
+    db.getGraphNeighborhood = () => {
+      throw new Error('graph boom');
+    };
+    try {
+      const plan = await planTurn({ text: 'hi', history: [], db, embedder, sessionId: 's' });
+      expect(plan.facts).toEqual(['reply language: Hindi']);
+    } finally {
+      db.getGraphNeighborhood = working;
+    }
+    db.close();
+  });
+
+  it('asks the LLM classifier only when the rules are unsure', async () => {
+    const db = openDb();
+    const embedder = new HashEmbedder();
+    let calls = 0;
+    const llmClassify = async () => {
+      calls += 1;
+      return 'web_search' as const;
+    };
+    const unsure = await planTurn({
+      text: 'What is the capital of France?',
+      history: [],
+      db,
+      embedder,
+      sessionId: 's',
+      llmClassify,
+    });
+    expect(unsure.intent).toBe('web_search');
+    expect(calls).toBe(1);
+    const sure = await planTurn({
+      text: 'What is my name?',
+      history: [],
+      db,
+      embedder,
+      sessionId: 's',
+      llmClassify,
+    });
+    expect(sure.intent).toBe('memory_recall');
+    expect(calls).toBe(1); // rules were confident: no LLM call
+    db.close();
+  });
+
+  it('falls back to keyword recall when the embedder width mismatches', async () => {
+    const db = openDb();
+    db.addChunk('turn', 'The iPhone 17 costs Rs 82,900.', null, 100);
+    const plan = await planTurn({
+      text: 'iPhone price?',
+      history: [],
+      db,
+      embedder: new HashEmbedder(64),
+      sessionId: 's',
+    });
+    expect(plan.memories.some((m) => m.includes('82,900'))).toBe(true);
+    db.close();
   });
 });
 
@@ -119,9 +181,39 @@ describe('writeBackTurn', () => {
     expect(db.replay('s')[0]).toMatchObject({ id: out.userMsgId, role: 'user' });
     expect(out.learned).toEqual([{ key: 'name', value: 'Sarfaraz' }]);
     expect(db.getFact('name')?.value).toBe('Sarfaraz');
-    expect(db.chunkCount()).toBe(1);
+    expect(db.chunkCount()).toBe(2);
     expect(db.recall({ text: 'what is your name', limit: 1 })).toHaveLength(1);
+    // The assistant side is chunked too, so its info stays recallable.
+    const assistantHits = db.recall({ text: 'Nice to meet you', limit: 2 });
+    expect(assistantHits.some((h) => h.text.includes('Nice to meet you'))).toBe(true);
     expect(out.rolledSummary).toBe(false);
+    db.close();
+  });
+
+  it('persists only the assistant side for a regenerated reply', async () => {
+    const db = openDb();
+    const embedder = new HashEmbedder();
+    await writeBackTurn({
+      db,
+      embedder,
+      sessionId: 's',
+      userText: 'My name is Sarfaraz',
+      assistantText: 'Nice to meet you!',
+    });
+    const out = await writeBackTurn({
+      db,
+      embedder,
+      sessionId: 's',
+      userText: 'My name is Sarfaraz',
+      assistantText: 'Sarfaraz! Great to meet you!',
+      skipUserSide: true,
+    });
+    expect(out.userMsgId).toBeNull();
+    // One assistant row added; no duplicate user rows or user chunks.
+    expect(db.messageCount('s')).toBe(3);
+    expect(db.replay('s').filter((m) => m.role === 'user')).toHaveLength(1);
+    expect(db.chunkCount()).toBe(3);
+    expect(db.getFact('name')?.value).toBe('Sarfaraz');
     db.close();
   });
 
@@ -136,6 +228,27 @@ describe('writeBackTurn', () => {
     expect(summary.text).toContain('turn 0');
     // Within the window now: no second roll.
     expect(await maybeRollSummary(db, 's', { windowTurns: 20 })).toBe(false);
+    db.close();
+  });
+
+  it('prunes messages and graph tables on write-back', async () => {
+    const db = openDb();
+    const messages = jest.spyOn(db, 'pruneMessages');
+    const graph = jest.spyOn(db, 'pruneGraph');
+    try {
+      await writeBackTurn({
+        db,
+        embedder: new HashEmbedder(),
+        sessionId: 's',
+        userText: 'hi',
+        assistantText: 'hello',
+      });
+      expect(messages).toHaveBeenCalledWith('s');
+      expect(graph).toHaveBeenCalled();
+    } finally {
+      messages.mockRestore();
+      graph.mockRestore();
+    }
     db.close();
   });
 
@@ -173,5 +286,20 @@ describe('background queue', () => {
     expect(pendingWriteBacks()).toBe(0);
     // The scheduled auto-flush finds an empty queue.
     await expect(flushWriteBackQueue()).resolves.toEqual({ ran: 0, errors: 0 });
+  });
+
+  it('logs failing tasks instead of hiding them', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      scheduleWriteBack(async () => {
+        throw new Error('lost write-back');
+      });
+      const res = await flushWriteBackQueue();
+      expect(res).toEqual({ ran: 0, errors: 1 });
+      expect(warn).toHaveBeenCalledWith('[memory] write-back task failed:', expect.any(Error));
+    } finally {
+      warn.mockRestore();
+    }
+    expect(pendingWriteBacks()).toBe(0);
   });
 });

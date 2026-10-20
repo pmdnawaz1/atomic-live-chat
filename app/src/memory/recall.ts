@@ -42,6 +42,16 @@ export async function recallMemoryTexts(
   return (await recallMemories(db, embedder, opts)).map((c) => c.text);
 }
 
+/**
+ * Base recall first, then novel graph-linked chunks (deduped by id). Graph
+ * evidence rides beyond the base budget — it is already capped by the
+ * neighborhood query — so provenance-grounded chunks are never discarded.
+ */
+function mergeChunks(base: RecalledChunk[], graph: RecalledChunk[]): RecalledChunk[] {
+  const seen = new Set(base.map((c) => c.id));
+  return [...base, ...graph.filter((c) => !seen.has(c.id))];
+}
+
 export interface GraphAugmentedRecallResult {
   chunks: RecalledChunk[];
   plan: MultiHopPlan;
@@ -74,7 +84,7 @@ export async function recallGraphAugmentedMemories(
   );
 
   return {
-    chunks: baseChunks,
+    chunks: mergeChunks(baseChunks, evidence.chunks),
     plan,
     tripletContext,
   };

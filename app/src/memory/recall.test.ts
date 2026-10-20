@@ -13,6 +13,8 @@ describe('extractFacts', () => {
     ]);
     expect(extractFacts("My dog's name is Bruno")).toEqual([{ key: "dog's name", value: 'Bruno' }]);
     expect(extractFacts("I'm vegetarian")).toEqual([{ key: 'diet', value: 'vegetarian' }]);
+    expect(extractFacts('I am vegetarian')).toEqual([{ key: 'diet', value: 'vegetarian' }]);
+    expect(extractFacts('I am a vegan')).toEqual([{ key: 'diet', value: 'vegan' }]);
     expect(extractFacts('My name is Sarfaraz')).toEqual([{ key: 'name', value: 'Sarfaraz' }]);
     expect(extractFacts("Remember this: my grandmother's village is called Pileru.")).toEqual([
       { key: "grandmother's village", value: 'Pileru' },

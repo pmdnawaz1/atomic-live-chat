@@ -26,6 +26,7 @@ import { useTheme } from '../theme';
 import { Icon, IconButton, type IconName } from '../ui/Icon';
 import { Sheet, ListGroup, ListRow } from '../ui/Sheet';
 import { ChatThread } from '../types';
+import { deleteThreadAlertButtons, threadMatchesQuery } from './chatLogic';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -113,8 +114,7 @@ export default function ChatHistoryPanel({
     });
 
   const sections = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const filtered = q ? threads.filter((t) => t.title.toLowerCase().includes(q)) : threads;
+    const filtered = threads.filter((t) => threadMatchesQuery(t, query));
     const sorted = [...filtered].sort((a, b) => b.updatedAt - a.updatedAt);
     const out: { title: string; data: ChatThread[] }[] = [];
     for (const t of sorted) {
@@ -338,8 +338,14 @@ export default function ChatHistoryPanel({
               const t = menuFor;
               setMenuFor(null);
               if (t) {
-                Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-                deleteThread(t.id);
+                Alert.alert(
+                  'Delete chat?',
+                  `"${t.title}" will be permanently deleted.`,
+                  deleteThreadAlertButtons(() => {
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                    deleteThread(t.id);
+                  })
+                );
               }
             }}
           />

@@ -1,8 +1,14 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
 import { useTheme } from '../theme';
 import { Icon } from '../ui/Icon';
+import { downloadBarAnimation } from './chatLogic';
 
 export default function DownloadBanner({
   label,
@@ -23,8 +29,11 @@ export default function DownloadBanner({
   const width = useSharedValue(0);
 
   useEffect(() => {
-    const target = indeterminate ? 100 : Math.max(0, Math.min(1, progress)) * 100;
-    width.value = withTiming(target, { duration: indeterminate ? 1200 : 200 });
+    const anim = downloadBarAnimation(progress, indeterminate);
+    // Indeterminate activity loops; it must never rest at a misleading 100%.
+    width.value = anim.loop
+      ? withRepeat(withTiming(anim.targetPct, { duration: anim.durationMs }), -1, true)
+      : withTiming(anim.targetPct, { duration: anim.durationMs });
   }, [progress, indeterminate, width]);
 
   const barStyle = useAnimatedStyle(() => ({ width: `${width.value}%` }));

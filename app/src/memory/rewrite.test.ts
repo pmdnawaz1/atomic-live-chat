@@ -78,6 +78,26 @@ describe('classifyIntent', () => {
     expect(failures).toEqual([]);
   });
 
+  it('never routes on a prior turn alone: explicit commands stay in the current turn', () => {
+    // A prior "search the web" must not send the current follow-up to the
+    // provider: the rewritten query carries no search words of its own.
+    expect(
+      classifyIntent({
+        original: 'What else did he direct?',
+        rewritten: 'What else did Sang-il Lee direct?',
+        topicContext: 'Search the web for Kokuho director',
+      })
+    ).toBe('chat');
+    // ...while a follow-up still inherits its topic's freshness.
+    expect(
+      classifyIntent({
+        original: 'and silver?',
+        rewritten: 'silver gold rate',
+        topicContext: 'What is the gold rate today?',
+      })
+    ).toBe('web_search');
+  });
+
   it('recognizes tool actions, memory questions and explicit search', () => {
     const c = (original: string) => classifyIntent({ original, rewritten: original });
     expect(c('Open the results page in the browser')).toBe('tool_action');

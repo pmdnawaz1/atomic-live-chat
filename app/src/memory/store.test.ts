@@ -247,4 +247,207 @@ describe('semantic cache', () => {
     expect(db.findSemanticReply(v(8, 0, 1), 0.95, 60, 1_000_000)).toBeUndefined(); // expired
     db.close();
   });
+
+  it('refreshes repeats instead of piling up identical rows', () => {
+    const db = openDb(8);
+    const put = (reply: string) =>
+      db.putSemanticReply({
+        qhash: 'h',
+        query: 'Capital of France?',
+        intent: 'chat',
+        embedding: v(8, 0, 1),
+        reply,
+        now: 1000,
+      });
+    put('Paris');
+    put('Paris!');
+    expect(db.stats().semanticCache).toBe(1);
+    expect(db.findSemanticReply(v(8, 0, 1), 0.95, 60, 2000)?.reply).toBe('Paris!');
+    db.close();
+  });
+
+  it('skips stale-width semantic rows instead of failing the lookup', () => {
+    const driver = openTestDriver();
+    const db = new MemoryDb(driver, { vectorDim: 8 });
+    db.init();
+    driver.run(
+      `INSERT INTO semantic_cache(qhash, query, intent, embedding, reply, created) VALUES (?, ?, ?, ?, ?, ?)`,
+      ['stale', 'old', 'chat', new Uint8Array([1, 2]), 'old reply', 1000]
+    );
+    driver.run(
+      `INSERT INTO semantic_cache(qhash, query, intent, embedding, reply, created) VALUES (?, ?, ?, ?, ?, ?)`,
+      ['wrong-dim', 'old', 'chat', new Uint8Array(16), 'old reply', 1000]
+    );
+    db.putSemanticReply({
+      qhash: 'h',
+      query: 'q',
+      intent: 'chat',
+      embedding: v(8, 0),
+      reply: 'fresh',
+      now: 1000,
+    });
+    expect(db.findSemanticReply(v(8, 0), 0.5, 3600, 2000)?.reply).toBe('fresh');
+    db.close();
+  });
+});
+
+describe('dim-change without vec0', () => {
+  it('falls back to the BLOB path instead of throwing out of init', () => {
+    const driver = openTestDriver();
+    const old = new MemoryDb(driver, { vectorDim: 8 });
+    old.init();
+    // Simulate an earlier vec0-capable run: a chunks_vec table plus meta.
+    driver.run(`CREATE TABLE chunks_vec(id INTEGER PRIMARY KEY, embedding BLOB)`);
+    old.setMeta('vec_dim', '8');
+    const id = old.addChunk('memory', 'stale vector', null, 100);
+    old.setChunkEmbedding(id, v(8, 0));
+    // Same database, new width, no vec0 module: must not throw.
+    const db = new MemoryDb(driver, { vectorDim: 16 });
+    expect(() => db.init()).not.toThrow();
+    expect(db.vecAvailable).toBe(false);
+    expect(db.getMeta('vec_dim')).toBe('16');
+    expect(driver.all(`SELECT * FROM chunk_embeddings`)).toEqual([]);
+    db.close();
+  });
+});
+
+describe('graph-aware deletion', () => {
+  it('removes graph links with the chunk', () => {
+    const db = openDb();
+    const chunkId = db.addChunk('turn', 'Einstein published relativity.', null, 100);
+    db.insertTriplet('Einstein', 'published', 'Relativity');
+    const ent = db.getEntity('Einstein')!;
+    db.linkEntityToChunk(ent.id, chunkId, 0.9);
+    expect(db.graphStats().entityParagraphs).toBe(1);
+    db.deleteChunk(chunkId);
+    expect(db.graphStats().entityParagraphs).toBe(0);
+    expect(db.getGraphNeighborhood(['Einstein']).chunks).toEqual([]);
+    db.close();
+  });
+
+  it('deletes a session with its linked chunks, facts and triplets', () => {
+    const db = openDb();
+    const u = db.logMessage('s', 'user', 'My dog is Max', 4, 100);
+    db.logMessage('s', 'assistant', 'Cute!', 1, 101);
+    db.logMessage('other', 'user', 'unrelated', 1, 102);
+    const linked = db.addChunk('turn', 'My dog is Max', u, 100);
+    const standalone = db.addChunk('memory', 'standalone memory', null, 100);
+    db.upsertFact('dog', 'Max', u, 100);
+    db.upsertFact('color', 'blue', null, 100);
+    db.insertTriplet('Max', 'is', 'dog', u, 100);
+    db.insertTriplet('Sky', 'is', 'blue', null, 100);
+    const ent = db.getEntity('Max')!;
+    db.linkEntityToChunk(ent.id, linked, 1);
+    db.deleteSession('s');
+    expect(db.replay('s')).toEqual([]);
+    expect(db.getChunk(linked)).toBeUndefined();
+    expect(db.getChunk(standalone)).toBeDefined();
+    expect(db.getFact('dog')).toBeUndefined();
+    expect(db.getFact('color')).toBeDefined();
+    expect(db.getTripletsForEntity(ent.id)).toEqual([]);
+    expect(db.getEntity('Max')).toBeUndefined();
+    expect(db.getEntity('Sky')).toBeDefined();
+    expect(db.graphStats().entityParagraphs).toBe(0);
+    expect(db.replay('other')).toHaveLength(1);
+    db.close();
+  });
+});
+
+describe('kinds-filtered recall', () => {
+  it('fills the limit despite non-matching kinds winning the window', () => {
+    const db = openDb();
+    for (let i = 0; i < 25; i++) {
+      db.addChunk('web', `filler ${'keyword '.repeat(20)} ${i}`, null, 100 + i);
+    }
+    const keep1 = db.addChunk('memory', 'keyword treasure alpha', null, 200);
+    const keep2 = db.addChunk('memory', 'keyword treasure beta', null, 201);
+    const hits = db.recall({ text: 'keyword', kinds: ['memory'], limit: 2 });
+    expect(hits.map((h) => h.id).sort((a, b) => a - b)).toEqual(
+      [keep1, keep2].sort((a, b) => a - b)
+    );
+    db.close();
+  });
+});
+
+describe('table caps', () => {
+  it('prunes session messages oldest-first', () => {
+    const db = openDb();
+    for (let i = 0; i < 5; i++) db.logMessage('s', 'user', `m${i}`, 1, 100 + i);
+    db.logMessage('other', 'user', 'keep', 1, 100);
+    expect(db.pruneMessages('s', 2)).toBe(3);
+    expect(db.replay('s').map((m) => m.content)).toEqual(['m3', 'm4']);
+    expect(db.replay('other')).toHaveLength(1);
+    db.close();
+  });
+
+  it('caps graph tables and clears dangling references', () => {
+    const driver = openTestDriver();
+    const db = new MemoryDb(driver, { vectorDim: 8 });
+    db.init();
+    db.insertTriplet('Old One', 'met', 'Old Two', null, 100);
+    db.insertTriplet('New One', 'met', 'New Two', null, 200);
+    const oldEnt = db.getEntity('Old One')!;
+    const ent = db.getEntity('New One')!;
+    const chunk = db.addChunk('turn', 'hello', null, 200);
+    db.linkEntityToChunk(ent.id, chunk, 1);
+    driver.run(
+      `INSERT INTO entity_paragraphs(entity_id, chunk_id, provenance_score) VALUES (?, ?, ?)`,
+      [ent.id, 999999, 0.5]
+    );
+    const removed = db.pruneGraph({ maxEntities: 100, maxTriplets: 1, maxLinks: 100 });
+    expect(removed.triplets).toBe(1);
+    expect(db.getTripletsForEntity(oldEnt.id)).toEqual([]);
+    expect(db.graphStats().entityParagraphs).toBe(1);
+    expect(removed.links).toBe(1);
+    db.close();
+  });
+
+  it('skips stale-width vectors instead of failing recall', () => {
+    const driver = openTestDriver();
+    const db = new MemoryDb(driver, { vectorDim: 8 });
+    db.init();
+    const good = db.addChunk('memory', 'good vector', null, 100);
+    db.setChunkEmbedding(good, v(8, 0));
+    const stale = db.addChunk('memory', 'stale vector', null, 100);
+    driver.run(`INSERT INTO chunk_embeddings(chunk_id, vec) VALUES (?, ?)`, [
+      stale,
+      new Uint8Array([1, 2, 3]),
+    ]);
+    const wrongDim = db.addChunk('memory', 'wrong dim vector', null, 100);
+    driver.run(`INSERT INTO chunk_embeddings(chunk_id, vec) VALUES (?, ?)`, [
+      wrongDim,
+      new Uint8Array(16),
+    ]);
+    expect(db.vectorSearch(v(8, 0), 5)).toEqual([good]);
+    db.close();
+  });
+});
+
+describe('cache clearing', () => {
+  it('deletes a single search-cache row', () => {
+    const db = openDb();
+    db.putSearchCache('a', 'qa', '[]', 60, 100);
+    db.putSearchCache('b', 'qb', '[]', 60, 100);
+    expect(db.deleteSearchCache('a')).toBe(1);
+    expect(db.getStaleSearchCache('a')).toBeUndefined();
+    expect(db.getStaleSearchCache('b')).toBeDefined();
+    db.close();
+  });
+
+  it('clears embed and semantic caches', () => {
+    const db = openDb(4);
+    db.putEmbedding('a', new Float32Array([1, 2, 3, 4]), 100);
+    db.putSemanticReply({
+      qhash: 'h',
+      query: 'q',
+      intent: 'chat',
+      embedding: new Float32Array([1, 0, 0, 0]),
+      reply: 'r',
+      now: 100,
+    });
+    expect(db.clearEmbedCache()).toBe(1);
+    expect(db.clearSemanticCache()).toBe(1);
+    expect(db.stats()).toMatchObject({ embedCache: 0, semanticCache: 0 });
+    db.close();
+  });
 });

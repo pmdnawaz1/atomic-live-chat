@@ -26,9 +26,12 @@ export function stripInvisible(text: string): string {
   for (const ch of text) {
     const c = ch.codePointAt(0) ?? 0;
     const invisible =
+      c === 0x00ad ||
+      c === 0x061c ||
       (c >= 0x200b && c <= 0x200f) ||
       (c >= 0x202a && c <= 0x202e) ||
       (c >= 0x2060 && c <= 0x206f) ||
+      (c >= 0xfe00 && c <= 0xfe0f) ||
       c === 0xfeff;
     if (!invisible) out += ch;
   }
@@ -66,6 +69,9 @@ function extractReadableText(html: string, maxChars = 4000): string {
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 
+/** Largest page body accepted before reading: PDFs, images and huge dumps never reach memory. */
+const MAX_PAGE_BYTES = 512 * 1024;
+
 /** Fetches a page directly from the device and extracts readable text from it. */
 export async function fetchPageText(url: string, maxChars = 4000): Promise<string> {
   const response = await fetchWithTimeout(
@@ -79,6 +85,14 @@ export async function fetchPageText(url: string, maxChars = 4000): Promise<strin
     5000
   );
   if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.status}`);
+  const contentType = response.headers?.get?.('content-type')?.split(';')[0]?.trim() ?? '';
+  if (contentType && !/^(text\/html|application\/xhtml\+xml|text\/plain)$/i.test(contentType)) {
+    throw new Error(`Skipping ${url}: unsupported content type ${contentType}`);
+  }
+  const contentLength = Number(response.headers?.get?.('content-length') ?? Number.NaN);
+  if (Number.isFinite(contentLength) && contentLength > MAX_PAGE_BYTES) {
+    throw new Error(`Skipping ${url}: page too large (${contentLength} bytes)`);
+  }
   const html = await response.text();
   return extractReadableText(html, maxChars);
 }

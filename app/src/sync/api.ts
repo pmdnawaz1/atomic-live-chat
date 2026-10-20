@@ -232,12 +232,44 @@ export async function apiPushSettings(
   };
 }
 
+export interface PushResultRow {
+  id: string;
+  updatedAt: string;
+  /** False when the server row was newer and won LWW. */
+  applied: boolean;
+}
+
+export interface PushResult {
+  results: PushResultRow[];
+  serverTime: string;
+}
+
+/** Parse per-row push results; malformed entries are dropped, never trusted. */
+function pickPushResult(raw: unknown): PushResult {
+  const serverTime =
+    isRecord(raw) && typeof raw['serverTime'] === 'string' ? raw['serverTime'] : '';
+  const results: PushResultRow[] = [];
+  if (isRecord(raw) && Array.isArray(raw['results'])) {
+    for (const item of raw['results']) {
+      if (
+        isRecord(item) &&
+        typeof item['id'] === 'string' &&
+        typeof item['updatedAt'] === 'string' &&
+        typeof item['applied'] === 'boolean'
+      ) {
+        results.push({ id: item['id'], updatedAt: item['updatedAt'], applied: item['applied'] });
+      }
+    }
+  }
+  return { results, serverTime };
+}
+
 export async function apiPushThreads(
   baseUrl: string,
   accessToken: string,
   threads: ThreadRow[],
   fetchFn: FetchFn = defaultFetch
-): Promise<{ serverTime: string }> {
+): Promise<PushResult> {
   const raw = await request<unknown>(
     fetchFn,
     'PUT',
@@ -245,9 +277,7 @@ export async function apiPushThreads(
     { threads },
     accessToken
   );
-  const serverTime =
-    isRecord(raw) && typeof raw['serverTime'] === 'string' ? raw['serverTime'] : '';
-  return { serverTime };
+  return pickPushResult(raw);
 }
 
 export async function apiPushMemory(
@@ -255,7 +285,7 @@ export async function apiPushMemory(
   accessToken: string,
   notes: MemoryRow[],
   fetchFn: FetchFn = defaultFetch
-): Promise<{ serverTime: string }> {
+): Promise<PushResult> {
   const raw = await request<unknown>(
     fetchFn,
     'PUT',
@@ -263,9 +293,7 @@ export async function apiPushMemory(
     { notes },
     accessToken
   );
-  const serverTime =
-    isRecord(raw) && typeof raw['serverTime'] === 'string' ? raw['serverTime'] : '';
-  return { serverTime };
+  return pickPushResult(raw);
 }
 
 export async function apiPull(
@@ -361,4 +389,44 @@ export async function apiRevokeShare(
     undefined,
     accessToken
   );
+}
+
+export interface ShareListItem {
+  token: string;
+  url: string;
+  threadId: string | null;
+  createdAt: string;
+}
+
+export async function apiListShares(
+  baseUrl: string,
+  accessToken: string,
+  fetchFn: FetchFn = defaultFetch
+): Promise<ShareListItem[]> {
+  const res = await fetchFn(`${base(baseUrl)}/v1/share`, {
+    method: 'GET',
+    headers: authHeaders(accessToken),
+  });
+  if (res.status < 200 || res.status >= 300) throw await parseError(res.status, res);
+  const raw = (await res.json()) as unknown;
+  if (!isRecord(raw) || !Array.isArray(raw['shares'])) {
+    throw new ApiError(500, 'INTERNAL', 'Bad share list payload');
+  }
+  const out: ShareListItem[] = [];
+  for (const item of raw['shares']) {
+    if (
+      isRecord(item) &&
+      typeof item['token'] === 'string' &&
+      typeof item['url'] === 'string' &&
+      typeof item['createdAt'] === 'string'
+    ) {
+      out.push({
+        token: item['token'],
+        url: item['url'],
+        threadId: typeof item['threadId'] === 'string' ? item['threadId'] : null,
+        createdAt: item['createdAt'],
+      });
+    }
+  }
+  return out;
 }

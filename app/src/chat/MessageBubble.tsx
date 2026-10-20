@@ -15,6 +15,7 @@ import { MessageNode } from '../types';
 import { useTheme, Theme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
 import { cleanAssistantReply } from '../llm/sanitize';
+import { sameCallbackPresence } from './chatLogic';
 
 /** ChatGPT-style pulsing dot shown at the end of a reply while it streams. */
 function StreamingDot({ color }: { color: string }) {
@@ -67,7 +68,7 @@ function CodeBlock({
               accessibilityLabel="Open in canvas editor"
             >
               <Icon name="expand-outline" size={14} color="#b4b4b4" />
-              <Text style={styles.codeActionText}>Edit</Text>
+              <Text style={styles.codeActionText}>Open</Text>
             </Pressable>
           )}
           <Pressable
@@ -138,7 +139,7 @@ function hostOf(url: string): string {
   }
 }
 
-interface MessageBubbleProps {
+export interface MessageBubbleProps {
   message: MessageNode;
   isStreaming?: boolean;
   onLongPress?: () => void;
@@ -332,14 +333,22 @@ function MessageBubble({
   );
 }
 
-function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
+export function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): boolean {
+  // Action callbacks compare by presence: availability (regenerate while
+  // streaming, version nav) must propagate, but per-render closures must not
+  // defeat memoization.
   return (
     prev.message === next.message &&
     prev.isStreaming === next.isStreaming &&
     prev.onOpenUrl === next.onOpenUrl &&
     prev.onOpenCanvas === next.onOpenCanvas &&
     prev.versionIndex === next.versionIndex &&
-    prev.versionCount === next.versionCount
+    prev.versionCount === next.versionCount &&
+    sameCallbackPresence(prev.onRegenerate, next.onRegenerate) &&
+    sameCallbackPresence(prev.onShare, next.onShare) &&
+    sameCallbackPresence(prev.onLongPress, next.onLongPress) &&
+    sameCallbackPresence(prev.onPrevVersion, next.onPrevVersion) &&
+    sameCallbackPresence(prev.onNextVersion, next.onNextVersion)
   );
 }
 

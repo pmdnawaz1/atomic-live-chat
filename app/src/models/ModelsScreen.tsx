@@ -5,22 +5,27 @@ import * as Haptics from 'expo-haptics';
 import * as DocumentPicker from 'expo-document-picker';
 import { MODEL_CATALOG, CatalogModel } from './catalog';
 import { isLlamaRnAvailable } from '../llm/llamaEngine';
+import { isModelLoaded } from '../llm/loadedModels';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
 import ScreenHeader from '../ui/ScreenHeader';
 import { ListGroup, ListRow } from '../ui/Sheet';
 import { Icon, IconButton } from '../ui/Icon';
 import { deleteModelFiles, formatBytes, getDiskSpace, type DiskSpace } from './storage';
+import { cancelModelDownload, downloadBlocksDelete, useDownloadStore } from './downloadStore';
+import { deleteGgufFile, importGgufFile, migrateCachedCustomModels } from './gguf';
 
 function StorageMeter() {
   const theme = useTheme();
   const [disk, setDisk] = useState<DiskSpace | null>(null);
-  // Re-read after a model's weights are deleted (or a download finishes).
+  // Re-read after a model's weights are deleted (or a download finishes),
+  // and when custom GGUF files are added or removed.
   const downloadedCount = useSettingsStore((s) => s.downloadedModelIds.length);
+  const customCount = useSettingsStore((s) => s.customModels.length);
 
   useEffect(() => {
     void getDiskSpace().then(setDisk);
-  }, [downloadedCount]);
+  }, [downloadedCount, customCount]);
 
   // Hidden when the file-system module can't report storage — the picker
   // below still works, we just can't show the meter.
@@ -57,11 +62,47 @@ function ModelRow({ item }: { item: CatalogModel }) {
   const setActiveModel = useSettingsStore((s) => s.setActiveModel);
   const downloaded = useSettingsStore((s) => s.downloadedModelIds.includes(item.id));
   const forgetDownloadedModel = useSettingsStore((s) => s.forgetDownloadedModel);
+  const progress = useDownloadStore((s) => s.progress[item.id]);
+  const paused = useDownloadStore((s) => s.paused[item.id] ?? false);
+  const setPaused = useDownloadStore((s) => s.setPaused);
   const [deleting, setDeleting] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
 
   const isActive = item.id === activeModelId;
+  const downloading = !downloaded && progress !== undefined && progress < 1;
+
+  const handleCancel = () => {
+    Alert.alert('Cancel download?', `The partly downloaded ${item.label} will be removed.`, [
+      { text: 'Keep downloading', style: 'cancel' },
+      {
+        text: 'Cancel download',
+        style: 'destructive',
+        onPress: () => {
+          setCancelling(true);
+          void cancelModelDownload(item.id, item.config)
+            .catch(() => undefined)
+            .finally(() => setCancelling(false));
+        },
+      },
+    ]);
+  };
 
   const handleDelete = () => {
+    // Never delete weights from under a live runner or a live transfer.
+    if (isModelLoaded(item.id)) {
+      Alert.alert(
+        `${item.label} is in use`,
+        'It is loaded in an active chat. Switch that chat to another model (or close it) before deleting its weights.'
+      );
+      return;
+    }
+    if (downloadBlocksDelete(progress, downloaded)) {
+      Alert.alert(
+        'Download in progress',
+        `Cancel the ${item.label} download first — deleting now would yank files from under the transfer.`
+      );
+      return;
+    }
     Alert.alert(
       `Delete ${item.label}?`,
       'Removes the downloaded weights from this device to free space. You can re-download later.',
@@ -117,6 +158,35 @@ function ModelRow({ item }: { item: CatalogModel }) {
         <Text style={[styles.modelMeta, { color: theme.textMuted }]}>
           {item.params} · {item.maker} · {item.license} · {item.recommendedRamGb}GB+ RAM
         </Text>
+        {downloading && (
+          <View style={styles.fetchRow}>
+            <View style={[styles.fetchTrack, { backgroundColor: theme.bgPressed }]}>
+              <View
+                style={[
+                  styles.fetchFill,
+                  { width: `${Math.round((progress ?? 0) * 100)}%`, backgroundColor: theme.text },
+                ]}
+              />
+            </View>
+            <Text style={[styles.fetchPct, { color: theme.textMuted }]}>
+              {paused ? 'Paused' : `${Math.round((progress ?? 0) * 100)}%`}
+            </Text>
+            <IconButton
+              name={paused ? 'play' : 'pause'}
+              size={16}
+              label={paused ? `Resume ${item.label} download` : `Pause ${item.label} download`}
+              onPress={() => setPaused(item.id, !paused)}
+            />
+            <IconButton
+              name="close"
+              size={16}
+              label={`Cancel ${item.label} download`}
+              color={theme.danger}
+              disabled={cancelling}
+              onPress={handleCancel}
+            />
+          </View>
+        )}
         {downloaded && (
           <Pressable
             onPress={handleDelete}
@@ -143,6 +213,33 @@ export default function ModelsScreen() {
   const customModels = useSettingsStore((s) => s.customModels);
   const addCustomModel = useSettingsStore((s) => s.addCustomModel);
   const removeCustomModel = useSettingsStore((s) => s.removeCustomModel);
+  const updateCustomModelUri = useSettingsStore((s) => s.updateCustomModelUri);
+
+  // Moves pre-existing cache-registered GGUF files into persistent storage.
+  // Runs on every mount until nothing remains; evicted files are reported.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const refs = useSettingsStore.getState().customModels.map((m) => ({ id: m.id, uri: m.uri }));
+      if (refs.length === 0) return;
+      const { moved, missing } = await migrateCachedCustomModels(refs);
+      if (cancelled) return;
+      for (const m of moved) updateCustomModelUri(m.id, m.uri);
+      if (missing.length > 0) {
+        const state = useSettingsStore.getState();
+        const names = missing.map(
+          (m) => state.customModels.find((c) => c.id === m.id)?.label ?? m.uri
+        );
+        Alert.alert(
+          'Custom model files missing',
+          `The OS cleared its cache, removing ${names.length === 1 ? 'this file' : 'these files'}. Re-import to use ${names.length === 1 ? 'it' : 'them'} again:\n${names.join('\n')}`
+        );
+      }
+    })().catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [updateCustomModelUri]);
 
   const pickGguf = async () => {
     try {
@@ -161,9 +258,16 @@ export default function ModelsScreen() {
         Alert.alert('Could not read that file', 'The picker returned no usable file URI.');
         return;
       }
-      const register = () => {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        addCustomModel({ label: name.replace(/\.gguf$/i, ''), uri });
+      // The picker's cache copy can be evicted by the OS, so imports are
+      // copied into persistent app storage before being registered.
+      const doImport = async () => {
+        try {
+          const finalUri = await importGgufFile(uri, name);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          addCustomModel({ label: name.replace(/\.gguf$/i, ''), uri: finalUri });
+        } catch (e) {
+          Alert.alert('Could not import that file', (e as Error).message);
+        }
       };
       if (!/\.gguf$/i.test(name)) {
         Alert.alert(
@@ -171,15 +275,28 @@ export default function ModelsScreen() {
           `"${name}" doesn't end in .gguf. Only llama.rn-compatible GGUF weights work here.`,
           [
             { text: 'Cancel', style: 'cancel' },
-            { text: 'Add anyway', onPress: register },
+            { text: 'Add anyway', onPress: () => void doImport() },
           ]
         );
         return;
       }
-      register();
+      await doImport();
     } catch (e) {
       Alert.alert('Could not open the file picker', (e as Error).message);
     }
+  };
+
+  const handleRemoveCustom = (id: string, uri: string, label: string) => {
+    Alert.alert(`Remove ${label}?`, 'Also deletes the imported weights from this device.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => {
+          void deleteGgufFile(uri).finally(() => removeCustomModel(id));
+        },
+      },
+    ]);
   };
 
   return (
@@ -219,7 +336,7 @@ export default function ModelsScreen() {
                   size={18}
                   label={`Remove custom model ${m.label}`}
                   color={theme.textMuted}
-                  onPress={() => removeCustomModel(m.id)}
+                  onPress={() => handleRemoveCustom(m.id, m.uri, m.label)}
                 />
               }
             />
@@ -262,6 +379,10 @@ const styles = StyleSheet.create({
   badgeText: { fontSize: 11, fontWeight: '600' },
   modelRole: { fontSize: 14, marginTop: 3, lineHeight: 19 },
   modelMeta: { fontSize: 12, marginTop: 4 },
+  fetchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  fetchTrack: { flex: 1, height: 4, borderRadius: 2, overflow: 'hidden' },
+  fetchFill: { height: '100%', borderRadius: 2 },
+  fetchPct: { fontSize: 12, minWidth: 36, textAlign: 'right' },
   deleteLink: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 },
   deleteText: { fontSize: 13, fontWeight: '500' },
 });

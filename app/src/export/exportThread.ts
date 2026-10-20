@@ -21,6 +21,20 @@ function tryRequire(id: string): unknown {
   return MODULES[id] ?? null;
 }
 
+/**
+ * Clipboard fallback when file sharing is missing or failed. 'unavailable'
+ * is real: on a device where the clipboard write itself throws, the caller
+ * must say export failed instead of claiming a copy happened.
+ */
+async function copyToClipboard(markdown: string): Promise<'copied' | 'unavailable'> {
+  try {
+    await Clipboard.setStringAsync(markdown);
+    return 'copied';
+  } catch {
+    return 'unavailable';
+  }
+}
+
 function threadToMarkdown(thread: ChatThread): string {
   const persona = PERSONAS[thread.personaId];
   const path = getPath(thread, thread.activeLeafId);
@@ -65,8 +79,7 @@ async function shareThreadFile(
   } | null;
 
   if (!FS?.cacheDirectory || !FS?.writeAsStringAsync || !Sharing?.shareAsync) {
-    await Clipboard.setStringAsync(markdown);
-    return 'copied';
+    return copyToClipboard(markdown);
   }
 
   try {
@@ -80,8 +93,7 @@ async function shareThreadFile(
         printToFileAsync?: (options: { html: string }) => Promise<{ uri: string }>;
       } | null;
       if (!Print?.printToFileAsync) {
-        await Clipboard.setStringAsync(markdown);
-        return 'copied';
+        return copyToClipboard(markdown);
       }
       const { uri } = await Print.printToFileAsync({
         html: `<html><body><pre style="font-size:12px;white-space:pre-wrap;">${escapeHtml(markdown)}</pre></body></html>`,
@@ -94,8 +106,7 @@ async function shareThreadFile(
     await Sharing.shareAsync(uri);
     return 'shared';
   } catch {
-    await Clipboard.setStringAsync(markdown);
-    return 'copied';
+    return copyToClipboard(markdown);
   }
 }
 

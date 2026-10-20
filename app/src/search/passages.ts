@@ -81,8 +81,17 @@ export function chunkText(text: string): string[] {
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    const pipeCount = (line.match(/\|/g) ?? []).length;
+    // Table rows (stock tables, scoreboards) carry the numbers those queries
+    // need: keep each row whole instead of dropping it as a nav menu. Digits
+    // distinguish data rows from "Home | News | Sport | …" chrome.
+    if (pipeCount >= 2 && /\d/.test(line)) {
+      if (BOILERPLATE.test(line) && line.length < 200) continue;
+      chunks.push(line);
+      continue;
+    }
     if (line.length < 40) continue; // menu items, buttons, breadcrumbs
-    if ((line.match(/\|/g) ?? []).length >= 3) continue; // "Home | News | Sport | …"
+    if (pipeCount >= 3) continue; // "Home | News | Sport | …"
     if (BOILERPLATE.test(line) && line.length < 200) continue;
 
     // Look back past an image caption ('Photograph: …') to find the heading.
@@ -130,22 +139,41 @@ export function chunkTextLong(text: string, targetChars = 1000): string[] {
   return out;
 }
 
+/**
+ * Conservative plural stem, applied to query terms and passage words alike so
+ * both sides always agree. Only a trailing "s" is stripped, and never from
+ * words where it is not a plural: ss/us/is endings ("glass", "campus",
+ * "tennis") and the known non-plural "news" (which must not become "new").
+ */
+function stemTerm(word: string): string {
+  if (word.length > 3 && word.endsWith('s') && !/(ss|us|is|news)$/.test(word)) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+/** Lower-cased whole words of a text, stemmed — the matching vocabulary. */
+function textWordCounts(text: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []) {
+    const stemmed = stemTerm(word);
+    counts.set(stemmed, (counts.get(stemmed) ?? 0) + 1);
+  }
+  return counts;
+}
+
 function scoreChunk(chunk: string, terms: string[]): number {
   if (terms.length === 0) return 0;
-  const lower = chunk.toLowerCase();
+  // Whole-word matching: a substring indexOf let "stock" match "livestock"
+  // and "cats"→"cat" match "certificate", collapsing the ranking.
+  const words = textWordCounts(chunk);
   let distinct = 0;
   let total = 0;
   for (const rawTerm of terms) {
-    // Crude plural stemming: "movies" → "movie" also matches "movie" and
-    // (as a substring) "movies".
-    const term = rawTerm.length > 4 ? rawTerm.replace(/s$/, '') : rawTerm;
-    let idx = lower.indexOf(term);
-    if (idx === -1) continue;
+    const hits = words.get(stemTerm(rawTerm)) ?? 0;
+    if (hits === 0) continue;
     distinct += 1;
-    while (idx !== -1) {
-      total += 1;
-      idx = lower.indexOf(term, idx + term.length);
-    }
+    total += hits;
   }
   if (distinct === 0) return 0;
   // Coverage of distinct query terms matters most; repeats and concrete
@@ -228,8 +256,8 @@ export function resultRelevance(
   const text = results
     .slice(0, 5)
     .map((r) => `${r.title} ${r.snippet}`)
-    .join(' ')
-    .toLowerCase();
-  const hits = terms.filter((t) => text.includes(t.length > 4 ? t.replace(/s$/, '') : t));
+    .join(' ');
+  const words = textWordCounts(text);
+  const hits = terms.filter((t) => (words.get(stemTerm(t)) ?? 0) > 0);
   return hits.length / terms.length;
 }

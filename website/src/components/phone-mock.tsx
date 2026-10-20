@@ -5,7 +5,7 @@ export function PhoneMock() {
   return (
     <div
       role="img"
-      aria-label="The app answering a question about the iPhone 17 price in India, with sources"
+      aria-label="The app answering a question about the height of the Eiffel Tower, with sources"
       className="mx-auto aspect-[9/18.5] w-full max-w-[320px] rounded-[44px] bg-[#0d0d0d] p-3 shadow-2xl ring-2 ring-[#2a2a2a]"
     >
       <div className="flex h-full flex-col overflow-hidden rounded-[34px] bg-[#212121] text-[13px] leading-relaxed text-[#ececec]">
@@ -20,29 +20,29 @@ export function PhoneMock() {
 
         <div className="flex flex-1 flex-col gap-3 px-4 py-2">
           <div className="max-w-[82%] self-end rounded-[18px] bg-[#303030] px-3 py-2">
-            iphone 17 price in india?
+            how tall is the eiffel tower?
           </div>
           <div className="flex items-center gap-1.5 text-xs text-[#b4b4b4]">
             <Globe className="size-3.5" aria-hidden /> Searched the web
           </div>
           <div>
             <p className="mb-2">
-              The iPhone 17 starts at <b className="text-white">₹82,900</b> for 256&nbsp;GB [2].
+              The Eiffel Tower is <b className="text-white">330 metres tall</b> including its antennas [2].
             </p>
             <ul className="list-disc space-y-1 pl-4">
               <li>
-                <b className="text-white">512&nbsp;GB</b> · ₹1,02,900 [2]
+                <b className="text-white">Completed</b> · 1889, Paris [1]
               </li>
               <li>
-                <b className="text-white">17 Pro</b> · from ₹1,34,900 [2]
+                <b className="text-white">Without antennas</b> · 300 m [2]
               </li>
               <li>
-                <b className="text-white">Colours</b> · Lavender, Sage, Mist Blue, White, Black [1]
+                <b className="text-white">Top floor</b> · 276 m up [1]
               </li>
             </ul>
             <div className="mt-2 flex gap-1.5 text-[11px]">
-              <span className="rounded-lg bg-[#303030] px-2 py-0.5">1 apple.com</span>
-              <span className="rounded-lg bg-[#303030] px-2 py-0.5">2 croma.com</span>
+              <span className="rounded-lg bg-[#303030] px-2 py-0.5">1 toureiffel.paris</span>
+              <span className="rounded-lg bg-[#303030] px-2 py-0.5">2 britannica.com</span>
             </div>
           </div>
         </div>

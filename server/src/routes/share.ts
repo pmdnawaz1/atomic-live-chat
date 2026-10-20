@@ -231,7 +231,7 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
           return;
         }
         const thread = await syncStore.getThread(userId, threadId);
-        if (thread === null) {
+        if (thread === null || thread.deletedAtMs !== null) {
           await reply.code(404).send({
             error: { code: "NOT_FOUND", message: "Unknown thread" },
           });
@@ -250,6 +250,34 @@ export function shareRoutes(syncStore: SyncStore, shareStore: ShareStore) {
         await reply
           .code(201)
           .send({ token: created.token, url: `/s/${created.token}` });
+      },
+    );
+
+    // GET /v1/share — list the caller's live (non-revoked) links, newest
+    // first, so Settings can show and revoke them.
+    app.get(
+      "/",
+      { preHandler: [app.authenticate] },
+      async (request: FastifyRequest, reply: FastifyReply) => {
+        const userId = request.authUserId;
+        if (userId === undefined) {
+          await reply.code(401).send({
+            error: {
+              code: "UNAUTHORIZED",
+              message: "Missing, expired, or invalid access token",
+            },
+          });
+          return;
+        }
+        const shares = await shareStore.listShares(userId);
+        await reply.code(200).send({
+          shares: shares.map((row) => ({
+            token: row.token,
+            url: `/s/${row.token}`,
+            threadId: row.threadId,
+            createdAt: toIso(row.createdAtMs),
+          })),
+        });
       },
     );
 

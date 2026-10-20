@@ -70,7 +70,7 @@ This comprehensive checklist details the requirements and best practices for dev
 | Android target SDK 36+ | Set via Expo config (`app.json` → `expo.android.targetSdkVersion`) once we reach the build-config milestone. |
 | 64-bit native libs | Default for RN 0.86 + ExecuTorch/Hermes — no 32-bit-only native deps planned. |
 | Android App Bundle (.aab) | EAS Build (or Gradle `bundleRelease`) produces `.aab` for production submissions; no raw APK uploads. |
-| Crash/ANR thresholds | Keep native inference (ExecuTorch) work off the JS thread; add crash reporting before beta. |
+| Crash/ANR thresholds | Keep native inference (ExecuTorch) work off the JS thread; no crash-reporter SDK (the privacy policy promises none) — use Play Console Android vitals aggregates before beta. |
 | Latest Xcode / iOS target | Build via EAS/Xcode against the current iOS SDK at release time. |
 | 64-bit + Apple Silicon | Default for RN 0.86; no legacy 32-bit dependencies. |
 | No Bitcode | N/A — not used by current Xcode toolchains anyway. |

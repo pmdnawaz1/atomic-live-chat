@@ -9,13 +9,39 @@
 import { Platform } from 'react-native';
 import RNBlobUtil from 'react-native-blob-util';
 import * as FileSystem from 'expo-file-system/legacy';
-import { cachePrefixFor, collectRemoteUrls } from './cachePaths';
+import { cacheEntryMatches, cachePrefixFor, collectRemoteUrls } from './cachePaths';
 
-/** Mirrors react-native-executorch's RNE_DIRECTORY (see cachePaths.ts). */
+/**
+ * Mirrors react-native-executorch's RNE_DIRECTORY exactly (see cachePaths.ts):
+ * persistent DocumentDir (iOS) / external files dir with DocumentDir fallback
+ * (Android) — not the cache dir, so the OS never evicts weights and delete
+ * always finds them.
+ */
 function executorchCacheDir(): string {
   const dirs = RNBlobUtil.fs.dirs as { SDCardDir?: string; DocumentDir: string };
   const base = Platform.OS === 'android' ? dirs.SDCardDir || dirs.DocumentDir : dirs.DocumentDir;
   return `${base}/react-native-executorch`;
+}
+
+/** Suffixes the fetcher gives in-progress transfers (see fetcher.js). */
+const PARTIAL_SUFFIXES = ['.partial', '.chunk', '.downloading'];
+
+/** Entries of the resource dir belonging to `config`'s remote URLs. */
+async function matchingEntries(
+  config: unknown,
+  partialsOnly: boolean
+): Promise<{ dir: string; names: string[] }> {
+  const dir = executorchCacheDir();
+  if (!(await RNBlobUtil.fs.isDir(dir))) return { dir, names: [] };
+  const prefixes = collectRemoteUrls(config).map(cachePrefixFor);
+  if (prefixes.length === 0) return { dir, names: [] };
+  const entries = await RNBlobUtil.fs.ls(dir);
+  const names = entries.filter(
+    (name) =>
+      cacheEntryMatches(prefixes, name) &&
+      (!partialsOnly || PARTIAL_SUFFIXES.some((s) => name.endsWith(s)))
+  );
+  return { dir, names };
 }
 
 /**
@@ -23,14 +49,25 @@ function executorchCacheDir(): string {
  * model config. Returns how many files were removed.
  */
 export async function deleteModelFiles(config: unknown): Promise<number> {
-  const dir = executorchCacheDir();
-  if (!(await RNBlobUtil.fs.isDir(dir))) return 0;
-  const prefixes = collectRemoteUrls(config).map(cachePrefixFor);
-  if (prefixes.length === 0) return 0;
-  const entries = await RNBlobUtil.fs.ls(dir);
-  const doomed = entries.filter((name) => prefixes.some((p) => name.startsWith(p)));
-  await Promise.all(doomed.map((name) => RNBlobUtil.fs.unlink(`${dir}/${name}`)));
-  return doomed.length;
+  const { dir, names } = await matchingEntries(config, false);
+  await Promise.all(names.map((name) => RNBlobUtil.fs.unlink(`${dir}/${name}`)));
+  return names.length;
+}
+
+/**
+ * Deletes only in-progress transfer files (`.partial`/`.chunk`/`.downloading`)
+ * for a model config, leaving complete weights untouched. Used by cancel: a
+ * transfer that finished in the abort race window keeps its files.
+ */
+export async function deletePartialModelFiles(config: unknown): Promise<number> {
+  const { dir, names } = await matchingEntries(config, true);
+  await Promise.all(names.map((name) => RNBlobUtil.fs.unlink(`${dir}/${name}`)));
+  return names.length;
+}
+
+/** True while any in-progress transfer file for `config` still exists. */
+export async function hasPartialModelFiles(config: unknown): Promise<boolean> {
+  return (await matchingEntries(config, true)).names.length > 0;
 }
 
 export interface DiskSpace {

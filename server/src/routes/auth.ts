@@ -9,13 +9,18 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 12;
 
 // Wrong-password lockout: MAX_LOGIN_FAILURES consecutive failures lock the email
-// for LOCK_SECONDS. State is per-process memory (v1 single-instance assumption).
+// for LOCK_SECONDS. "Consecutive" is enforced two ways: a successful login
+// clears the count, and failures older than FAILURE_WINDOW_MS stop counting,
+// so scattered lifetime typos (and a single typo after a served lock) never
+// trigger a lock. State is per-process memory (v1 single-instance assumption).
 const MAX_LOGIN_FAILURES = 5;
 const LOCK_SECONDS = 900;
+const FAILURE_WINDOW_MS = LOCK_SECONDS * 1000;
 
 interface AttemptState {
   failures: number;
   lockUntilMs: number;
+  lastFailureMs: number;
 }
 
 const loginAttempts = new Map<string, AttemptState>();
@@ -110,7 +115,7 @@ async function issueSession(
     expiresAtMs,
   });
   const accessToken = app.jwt.sign(
-    { sub: user.id },
+    { sub: user.id, tv: user.tokenVersion },
     { expiresIn: cfg.accessTokenTtlSeconds },
   );
   return {
@@ -227,14 +232,18 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
             ? false
             : await verifyPassword(password, user.passwordHash);
         if (!passwordOk || user === null) {
-          const failures = (state?.failures ?? 0) + 1;
+          const prior =
+            state !== undefined && now - state.lastFailureMs <= FAILURE_WINDOW_MS
+              ? state.failures
+              : 0;
+          const failures = prior + 1;
           if (failures >= MAX_LOGIN_FAILURES) {
             const lockUntilMs = now + LOCK_SECONDS * 1000;
-            loginAttempts.set(raw, { failures, lockUntilMs });
+            loginAttempts.set(raw, { failures, lockUntilMs, lastFailureMs: now });
             await sendLocked(reply, LOCK_SECONDS);
             return;
           }
-          loginAttempts.set(raw, { failures, lockUntilMs: 0 });
+          loginAttempts.set(raw, { failures, lockUntilMs: 0, lastFailureMs: now });
           await reply.code(401).send({
             error: {
               code: "INVALID_CREDENTIALS",
@@ -362,7 +371,8 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
     );
 
     // Change password. Signs out every other device (all refresh tokens are
-    // revoked) and returns a fresh session for this one. A wrong current
+    // revoked and outstanding access tokens are invalidated via a token
+    // version bump) and returns a fresh session for this one. A wrong current
     // password is 403, not 401, so clients don't mistake it for an expired
     // access token and try to refresh.
     app.post<{ Body: ChangePasswordBody }>(
@@ -421,7 +431,14 @@ export function authRoutes(cfg: AppConfig, store: AuthStore) {
           await hashPassword(newPassword),
         );
         await store.revokeUserRefreshTokens(user.id);
-        const session = await issueSession(app, cfg, store, user, randomUUID());
+        const tokenVersion = await store.revokeUserAccessTokens(user.id);
+        const session = await issueSession(
+          app,
+          cfg,
+          store,
+          { ...user, tokenVersion },
+          randomUUID(),
+        );
         await reply
           .code(200)
           .send(

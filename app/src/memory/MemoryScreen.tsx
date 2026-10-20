@@ -8,7 +8,7 @@ import { IconButton } from '../ui/Icon';
 import { useTheme } from '../theme';
 import { useMemoryStore } from '../store/memoryStore';
 import { getMemoryDb } from './singleton';
-import { MemoryStats } from './store';
+import { GraphStats, MemoryStats } from './store';
 
 /**
  * What the app remembers: durable facts (view, edit, delete), pinned notes,
@@ -19,7 +19,10 @@ export default function MemoryScreen() {
   const theme = useTheme();
   const db = useMemo(() => getMemoryDb(), []);
   const [facts, setFacts] = useState(() => db?.listFacts() ?? []);
+  const [factQuery, setFactQuery] = useState('');
+  const visibleFacts = factQuery.trim() ? (db?.searchFacts(factQuery.trim()) ?? []) : facts;
   const [stats, setStats] = useState<MemoryStats | null>(() => db?.stats() ?? null);
+  const [graphStats, setGraphStats] = useState<GraphStats | null>(() => db?.graphStats() ?? null);
   const [keyDraft, setKeyDraft] = useState('');
   const [valueDraft, setValueDraft] = useState('');
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -33,6 +36,7 @@ export default function MemoryScreen() {
   const refresh = () => {
     setFacts(db?.listFacts() ?? []);
     setStats(db?.stats() ?? null);
+    setGraphStats(db?.graphStats() ?? null);
   };
 
   const saveFact = (key: string, value: string) => {
@@ -81,7 +85,17 @@ export default function MemoryScreen() {
             title="Facts"
             footer="Durable things the app learned about you. They ride along with every reply — fix or remove anything wrong."
           >
-            {facts.map((f) =>
+            <View style={styles.fieldRow}>
+              <TextInput
+                style={[styles.field, { color: theme.text }]}
+                value={factQuery}
+                onChangeText={setFactQuery}
+                placeholder="Search facts"
+                placeholderTextColor={theme.textFaint}
+                returnKeyType="search"
+              />
+            </View>
+            {visibleFacts.map((f) =>
               editingKey === f.key ? (
                 <View key={f.key} style={styles.fieldRow}>
                   <TextInput
@@ -232,6 +246,26 @@ export default function MemoryScreen() {
             <ListRow icon="bookmark-outline" title="Facts" value={String(stats.facts)} />
             <ListRow icon="shapes-outline" title="Memory chunks" value={String(stats.chunks)} />
             <ListRow
+              icon="flash-outline"
+              title="Cached embeddings"
+              value={String(stats.embedCache)}
+            />
+            <ListRow
+              icon="chatbox-outline"
+              title="Cached replies"
+              value={String(stats.semanticCache)}
+            />
+            <ListRow
+              icon="git-network-outline"
+              title="Graph entities"
+              value={String(graphStats?.entities ?? 0)}
+            />
+            <ListRow
+              icon="share-social-outline"
+              title="Graph triplets"
+              value={String(graphStats?.triplets ?? 0)}
+            />
+            <ListRow
               icon="globe-outline"
               title="Cached searches"
               value={String(stats.searchCache)}
@@ -239,13 +273,36 @@ export default function MemoryScreen() {
                 <IconButton
                   name="trash-outline"
                   size={18}
-                  label="Clear web cache"
+                  label="Clear caches"
                   color={theme.textMuted}
-                  disabled={stats.searchCache === 0}
+                  disabled={stats.searchCache + stats.embedCache + stats.semanticCache === 0}
                   onPress={() => {
-                    db.clearSearchCache();
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    refresh();
+                    Alert.alert(
+                      'Clear caches?',
+                      'Cached web results, embeddings and replies will be removed. Facts, memories and the graph stay.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Web cache',
+                          onPress: () => {
+                            db.clearSearchCache();
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                            refresh();
+                          },
+                        },
+                        {
+                          text: 'All caches',
+                          style: 'destructive',
+                          onPress: () => {
+                            db.clearSearchCache();
+                            db.clearEmbedCache();
+                            db.clearSemanticCache();
+                            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                            refresh();
+                          },
+                        },
+                      ]
+                    );
                   }}
                 />
               }

@@ -16,7 +16,7 @@ const MAX_VALUE = 200;
 
 const LANGUAGE_RE = /\b(?:reply|respond|answer|speak|talk|write)\s+(?:to\s+me\s+)?in\s+([a-z]+)/i;
 const DIET_RE =
-  /\bi'?m\s+(?:a\s+)?(vegetarian|vegan|non-?vegetarian|non-?veg|veg|gluten-?free|lactose-?free|jain)\b/i;
+  /\b(?:i'?m|i am)\s+(?:a\s+)?(vegetarian|vegan|non-?vegetarian|non-?veg|veg|gluten-?free|lactose-?free|jain)\b/i;
 /** "my X is [called] Y" — the workhorse: names, places, pets, preferences. */
 const MY_X_IS_Y_RE = /\bmy\s+([a-z][a-z' ]{0,40}?)\s+is\s+(?:called\s+)?([^.,;!?]{1,200})/i;
 

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import AssistantSession, { SessionRequest } from './AssistantSession';
+import AssistantSession, { PendingContext, SessionRequest } from './AssistantSession';
+import { adoptIncomingPendingContext } from './chatLogic';
 import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useBuiltinAssistant } from '../llm/useAssistant';
@@ -18,18 +19,20 @@ interface HostProps {
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
-  initialPendingContext?: { label: string; block: string };
+  pendingContext: PendingContext | null;
+  onPendingContextChange: (next: PendingContext | null) => void;
   onCompactDone: () => void;
   onRebuildSession: (request: SessionRequest) => void;
 }
 
 /** Builtin path: ExecuTorch session owned by this host, recreated per remount. */
-function BuiltinHost({ thread, seed, initialPendingContext, ...rest }: HostProps) {
+function BuiltinHost({ thread, seed, pendingContext, onPendingContextChange, ...rest }: HostProps) {
   const session = useBuiltinAssistant(thread.modelId, thread.personaId, seed);
   return (
     <AssistantSession
       threadId={thread.id}
-      initialPendingContext={initialPendingContext}
+      pendingContext={pendingContext}
+      onPendingContextChange={onPendingContextChange}
       personaId={thread.personaId}
       modelId={thread.modelId}
       session={session}
@@ -39,7 +42,7 @@ function BuiltinHost({ thread, seed, initialPendingContext, ...rest }: HostProps
 }
 
 /** Fallback path: user-registered local GGUF via llama.rn. */
-function LlamaHost({ thread, seed, initialPendingContext, ...rest }: HostProps) {
+function LlamaHost({ thread, seed, pendingContext, onPendingContextChange, ...rest }: HostProps) {
   const custom = useSettingsStore((s) => s.customModels.find((m) => m.id === thread.modelId));
   const persona = PERSONAS[thread.personaId];
   const session = useLlamaAssistant(
@@ -51,7 +54,8 @@ function LlamaHost({ thread, seed, initialPendingContext, ...rest }: HostProps) 
   return (
     <AssistantSession
       threadId={thread.id}
-      initialPendingContext={initialPendingContext}
+      pendingContext={pendingContext}
+      onPendingContextChange={onPendingContextChange}
       personaId={thread.personaId}
       modelId={thread.modelId}
       session={session}
@@ -84,7 +88,7 @@ export default function ChatConversation({
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
-  initialPendingContext?: { label: string; block: string };
+  initialPendingContext?: PendingContext;
   onCompactDone: () => void;
 }) {
   const thread = useChatStore((s) => s.threads.find((t) => t.id === threadId));
@@ -93,6 +97,18 @@ export default function ChatConversation({
   const [request, setRequest] = useState<SessionRequest>(() => ({
     seed: thread ? buildSeed(thread, thread.activeLeafId) : [],
   }));
+  // Owned here (above the epoch-remount boundary) so staged attachments
+  // survive session rebuilds; a fresh send-to-chat still replaces them.
+  const [pendingContext, setPendingContext] = useState<PendingContext | null>(
+    initialPendingContext ?? null
+  );
+  // A fresh send-to-chat replaces the staged value. Render-time adjustment
+  // (same pattern as CanvasSheet): route params arrive as props, not state.
+  const [syncedIncoming, setSyncedIncoming] = useState(initialPendingContext);
+  if (syncedIncoming !== initialPendingContext) {
+    setSyncedIncoming(initialPendingContext);
+    setPendingContext(adoptIncomingPendingContext(pendingContext, initialPendingContext ?? null));
+  }
 
   if (!thread) return null;
 
@@ -107,7 +123,8 @@ export default function ChatConversation({
     offline,
     compactNonce,
     onCompactDone,
-    initialPendingContext,
+    pendingContext,
+    onPendingContextChange: setPendingContext,
     onRebuildSession,
     seed: request.seed,
     autoSend: request.autoSend,

@@ -8,7 +8,7 @@
  */
 
 import { SearchResult } from '../types';
-import { MemoryDb } from './store';
+import { MemoryDb, SearchCacheRow } from './store';
 import type { IntentKind } from './rewrite';
 import { searchKey } from './hash';
 
@@ -50,6 +50,20 @@ export interface CachedSearch {
   fetchedAt: number;
 }
 
+/**
+ * A corrupt cached row is evicted and treated as a miss (the caller refetches)
+ * instead of throwing a raw parse Error on the hit path.
+ */
+function ensureValidSearchRow(db: MemoryDb, key: string, row: SearchCacheRow): boolean {
+  try {
+    parseResults(row.results_json);
+    return true;
+  } catch {
+    db.deleteSearchCache(key);
+    return false;
+  }
+}
+
 function parseResults(json: string): SearchResult[] {
   const parsed: unknown = JSON.parse(json);
   if (!Array.isArray(parsed)) throw new Error('Cached results are not an array');
@@ -75,7 +89,7 @@ export async function cachedProviderSearch(opts: {
   const key = searchKey(opts.query);
 
   const fresh = opts.db.getSearchCache(key, now);
-  if (fresh) {
+  if (fresh && ensureValidSearchRow(opts.db, key, fresh)) {
     return {
       results: parseResults(fresh.results_json),
       cached: true,
@@ -86,7 +100,7 @@ export async function cachedProviderSearch(opts: {
 
   const serveStale = (): CachedSearch | undefined => {
     const stale = opts.db.getStaleSearchCache(key);
-    if (!stale) return undefined;
+    if (!stale || !ensureValidSearchRow(opts.db, key, stale)) return undefined;
     return {
       results: parseResults(stale.results_json),
       cached: true,

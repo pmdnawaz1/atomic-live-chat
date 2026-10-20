@@ -6,14 +6,7 @@ import * as Haptics from 'expo-haptics';
 import { SearchResult } from '../types';
 import { useTheme } from '../theme';
 import { Icon, IconButton, type IconName } from '../ui/Icon';
-
-function hostOf(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www./, '');
-  } catch {
-    return url;
-  }
-}
+import { hostOf } from './chatLogic';
 
 /**
  * User-facing search results ("here are the results, pick one" — docs/project-plan.md
@@ -58,6 +51,8 @@ export default function SearchResultsSheet({
   query,
   results,
   loading,
+  error,
+  onRetry,
   onClose,
   onOpenUrl,
   onUseAsContext,
@@ -66,6 +61,9 @@ export default function SearchResultsSheet({
   query: string;
   results: SearchResult[];
   loading: boolean;
+  /** Search failure message — rendered instead of a misleading "No results". */
+  error?: string | null;
+  onRetry?: () => void;
   onClose: () => void;
   onOpenUrl: (url: string) => void;
   onUseAsContext: (result: SearchResult) => void;
@@ -88,6 +86,24 @@ export default function SearchResultsSheet({
 
           {loading ? (
             <Text style={[styles.status, { color: theme.textMuted }]}>Searching…</Text>
+          ) : error && results.length === 0 ? (
+            <View style={styles.errorWrap}>
+              <Text style={[styles.status, { color: theme.danger }]}>{error}</Text>
+              {onRetry && (
+                <Pressable
+                  onPress={onRetry}
+                  style={({ pressed }) => [
+                    styles.retryButton,
+                    { borderColor: theme.border },
+                    pressed && { backgroundColor: theme.bgPressed },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retry web search"
+                >
+                  <Text style={[styles.retryText, { color: theme.text }]}>Retry</Text>
+                </Pressable>
+              )}
+            </View>
           ) : results.length === 0 ? (
             <Text style={[styles.status, { color: theme.textMuted }]}>No results found.</Text>
           ) : (
@@ -156,6 +172,15 @@ const styles = StyleSheet.create({
   title: { fontSize: 18, fontWeight: '600' },
   query: { fontSize: 12, marginTop: 2 },
   status: { fontSize: 14, textAlign: 'center', marginTop: 32 },
+  errorWrap: { alignItems: 'center', gap: 12, paddingHorizontal: 32 },
+  retryButton: {
+    paddingHorizontal: 20,
+    height: 38,
+    borderRadius: 19,
+    borderWidth: StyleSheet.hairlineWidth,
+    justifyContent: 'center',
+  },
+  retryText: { fontSize: 14, fontWeight: '600' },
   list: { paddingHorizontal: 16, paddingBottom: 24, gap: 10 },
   card: { borderRadius: 16, padding: 14 },
   cardHost: { fontSize: 12 },

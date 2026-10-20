@@ -1,7 +1,12 @@
-import React, { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import { WebView, WebViewNavigation, WebViewProps } from 'react-native-webview';
+import {
+  WebView,
+  WebViewMessageEvent,
+  WebViewNavigation,
+  WebViewProps,
+} from 'react-native-webview';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
@@ -11,6 +16,23 @@ import { Icon, IconButton } from '../ui/Icon';
 import { Sheet, ListGroup, ListRow } from '../ui/Sheet';
 import { fetchPageText } from '../search/readability';
 import type { RootStackParamList } from '../navigation/RootNavigator';
+import {
+  Tab,
+  applyIncomingUrl,
+  closeTabState,
+  newTabId,
+  normalizeUrl,
+  resolveActiveTab,
+  shortLabel,
+} from './tabs';
+import {
+  PAGE_CONTEXT_CHARS,
+  PAGE_TEXT_SCRIPT,
+  RenderedPageText,
+  composePageContextBlock,
+  parsePageTextMessage,
+  samePageUrl,
+} from './pageContext';
 
 const WebViewWithRef = WebView as unknown as React.ComponentType<
   WebViewProps & { ref?: React.Ref<WebViewInstance> }
@@ -20,35 +42,10 @@ interface WebViewInstance {
   goBack: () => void;
   goForward: () => void;
   reload: () => void;
-}
-
-interface Tab {
-  id: string;
-  url: string;
+  stopLoading: () => void;
 }
 
 const HOME_URL = 'https://duckduckgo.com/';
-
-function newTabId(): string {
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeUrl(input: string): string {
-  const trimmed = input.trim();
-  if (!trimmed) return HOME_URL;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[\w-]+(\.[\w-]+)+(\/.*)?$/.test(trimmed)) return `https://${trimmed}`;
-  return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`;
-}
-
-function shortLabel(url: string): string {
-  try {
-    const host = new URL(url).hostname.replace(/^www\./, '');
-    return host || 'New tab';
-  } catch {
-    return 'New tab';
-  }
-}
 
 export default function BrowserScreen() {
   const theme = useTheme();
@@ -67,33 +64,68 @@ export default function BrowserScreen() {
   const [canGoForward, setCanGoForward] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const activeTab = tabs.find((t) => t.id === (activeId ?? tabs[0]?.id)) ?? tabs[0]!;
+  const activeTab = resolveActiveTab(tabs, activeId);
   const currentUrl = activeTab.url;
 
+  // Live ref mirror of the active tab id: navigation events must attribute
+  // URLs to the tab that fired them, not to whatever the render closure held.
+  const activeIdRef = useRef(activeTab.id);
+  useEffect(() => {
+    activeIdRef.current = activeTab.id;
+  }, [activeTab.id]);
+
+  // Latest rendered page text posted back by the injected script.
+  const renderedTextRef = useRef<RenderedPageText | null>(null);
+
+  // Deep-link handling belongs in an effect: route params are external
+  // navigation state, and creating tabs during render is a render-phase side
+  // effect. Guarded by handledUrl, so each URL syncs exactly once.
   const [handledUrl, setHandledUrl] = useState(incomingUrl);
-  if (incomingUrl && incomingUrl !== handledUrl) {
+  useEffect(() => {
+    if (!incomingUrl || incomingUrl === handledUrl) return;
+    // Route params are external navigation state; syncing them into tab
+    // state here (guarded, once per URL) is the sanctioned placement.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setHandledUrl(incomingUrl);
-    if (activeTab.url === HOME_URL) {
-      setTabs(tabs.map((t) => (t.id === activeTab.id ? { ...t, url: incomingUrl } : t)));
-    } else {
-      const tab = { id: `${tabs.length}-${incomingUrl}`, url: incomingUrl };
-      setTabs([...tabs, tab]);
-      setActiveId(tab.id);
-    }
-    setAddressInput(incomingUrl);
-  }
+    const next = applyIncomingUrl(tabs, activeId, incomingUrl, HOME_URL);
+    setTabs(next.tabs);
+    setActiveId(next.activeId);
+    setAddressInput(next.addressInput);
+    // tabs/activeId are read fresh from the closure each render; the
+    // handledUrl guard makes re-runs no-ops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingUrl, handledUrl]);
 
   const sendTabToChat = async (targetUrl: string) => {
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const label = shortLabel(targetUrl);
-    let block = `Browser page reference — ${label} (${targetUrl})`;
-    try {
-      const text = await fetchPageText(targetUrl, 2000);
-      if (text) {
-        block = `Saved page context from browser — ${label} (${targetUrl}):\n${text}`;
+    // Prefer the live page's rendered text (JS-rendered content included);
+    // fall back to a blind re-fetch only when nothing was captured for it.
+    const rendered = renderedTextRef.current;
+    const renderedText = rendered && samePageUrl(rendered.url, targetUrl) ? rendered.text : null;
+    let fetchedText: string | null = null;
+    if (!renderedText) {
+      try {
+        fetchedText = await fetchPageText(targetUrl, PAGE_CONTEXT_CHARS);
+      } catch {
+        fetchedText = null;
       }
-    } catch {
-      // Fallback to title and URL
+    }
+    const { block, hasContent } = composePageContextBlock({
+      label,
+      url: targetUrl,
+      renderedText,
+      fetchedText,
+    });
+    if (hasContent) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } else {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(
+        'Page content unavailable',
+        offline
+          ? 'You are offline, so only the page link was sent to chat — no page text.'
+          : 'This page could not be read, so only its link was sent to chat — no page text.'
+      );
     }
     navigation.navigate('Chat', { pendingContext: { label, block } });
   };
@@ -118,12 +150,15 @@ export default function BrowserScreen() {
 
   const closeTab = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    setTabs((prev) => {
-      if (prev.length === 1) return [{ id: newTabId(), url: HOME_URL }];
-      const next = prev.filter((t) => t.id !== id);
-      if (id === (activeId ?? prev[0]?.id)) setActiveId(next[next.length - 1]!.id);
-      return next;
-    });
+    const next = closeTabState(tabs, activeId, id, HOME_URL);
+    setTabs(next.tabs);
+    setActiveId(next.activeId);
+    if (next.didReset) {
+      setAddressInput(HOME_URL);
+      setCanGoBack(false);
+      setCanGoForward(false);
+      setLoading(false);
+    }
   };
 
   const switchTab = (id: string) => {
@@ -140,7 +175,13 @@ export default function BrowserScreen() {
     setCanGoBack(nav.canGoBack);
     setCanGoForward(nav.canGoForward);
     setLoading(nav.loading);
-    setTabs((prev) => prev.map((t) => (t.id === activeTab.id ? { ...t, url: nav.url } : t)));
+    const firingId = activeIdRef.current;
+    setTabs((prev) => prev.map((t) => (t.id === firingId ? { ...t, url: nav.url } : t)));
+  };
+
+  const onWebViewMessage = (event: WebViewMessageEvent) => {
+    const parsed = parsePageTextMessage(event.nativeEvent.data);
+    if (parsed) renderedTextRef.current = parsed;
   };
 
   return (
@@ -183,27 +224,50 @@ export default function BrowserScreen() {
           name={loading ? 'close' : 'refresh'}
           size={20}
           label={loading ? 'Stop loading' : 'Reload'}
-          onPress={() => webviewRef.current?.reload()}
+          onPress={() => {
+            if (loading) webviewRef.current?.stopLoading();
+            else webviewRef.current?.reload();
+          }}
         />
       </View>
       {loading ? <View style={[styles.loadingBar, { backgroundColor: theme.highlight }]} /> : null}
 
-      {offline ? (
-        <View style={styles.offlineWrap}>
-          <Icon name="cloud-offline-outline" size={36} color={theme.textMuted} />
-          <Text style={[styles.offlineText, { color: theme.textMuted }]}>
-            You&apos;re offline. Browsing resumes when you reconnect.
-          </Text>
-        </View>
-      ) : (
+      <View style={styles.webWrap}>
         <WebViewWithRef
           key={activeTab.id}
           ref={webviewRef}
           source={{ uri: currentUrl }}
           onNavigationStateChange={onNavigationStateChange}
+          onMessage={onWebViewMessage}
+          injectedJavaScript={PAGE_TEXT_SCRIPT}
+          onError={() => setLoading(false)}
+          renderError={() => (
+            <View style={styles.errorWrap}>
+              <Icon name="cloud-offline-outline" size={36} color={theme.textMuted} />
+              <Text style={[styles.errorText, { color: theme.textMuted }]}>
+                This page failed to load.
+              </Text>
+              <Pressable
+                onPress={() => webviewRef.current?.reload()}
+                style={[styles.retryButton, { borderColor: theme.border }]}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading page"
+              >
+                <Text style={[styles.retryText, { color: theme.text }]}>Retry</Text>
+              </Pressable>
+            </View>
+          )}
           style={styles.webview}
         />
-      )}
+        {offline ? (
+          <View style={[styles.offlineBanner, { backgroundColor: theme.bg }]} pointerEvents="none">
+            <Icon name="cloud-offline-outline" size={16} color={theme.textMuted} />
+            <Text style={[styles.offlineBannerText, { color: theme.textMuted }]}>
+              You&apos;re offline — showing the loaded page.
+            </Text>
+          </View>
+        ) : null}
+      </View>
 
       <View
         style={[
@@ -311,15 +375,36 @@ const styles = StyleSheet.create({
   },
   addressInput: { flex: 1, fontSize: 15, paddingVertical: 0 },
   loadingBar: { height: 2, width: '100%' },
+  webWrap: { flex: 1 },
   webview: { flex: 1 },
-  offlineWrap: {
+  offlineBanner: {
+    position: 'absolute',
+    top: 8,
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+    opacity: 0.95,
+  },
+  offlineBannerText: { fontSize: 13 },
+  errorWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 32,
     gap: 12,
   },
-  offlineText: { fontSize: 15, textAlign: 'center' },
+  errorText: { fontSize: 15, textAlign: 'center' },
+  retryButton: {
+    borderWidth: 1,
+    borderRadius: 16,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+  },
+  retryText: { fontSize: 15, fontWeight: '600' },
   toolbar: {
     flexDirection: 'row',
     justifyContent: 'space-around',

@@ -13,6 +13,12 @@ export function SiteFooter() {
           </span>
         </div>
         <nav aria-label="Footer" className="flex gap-6 md:ml-auto">
+          <Link href="/blog/" className="hover:text-foreground">
+            Blog
+          </Link>
+          <Link href="/changelog/" className="hover:text-foreground">
+            Changelog
+          </Link>
           <Link href="/privacy/" className="hover:text-foreground">
             Privacy policy
           </Link>

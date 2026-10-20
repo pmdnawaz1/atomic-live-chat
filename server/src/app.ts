@@ -69,7 +69,8 @@ export async function buildApp(
   await app.register(rateLimit, { max: 200, timeWindow: "1 minute" });
 
   // Bearer guard for account routes: verifies the access token and rejects
-  // tokens whose user no longer exists (e.g. after account deletion).
+  // tokens whose user no longer exists (e.g. after account deletion) or whose
+  // token version predates a password change.
   app.decorate(
     "authenticate",
     async function (
@@ -77,11 +78,14 @@ export async function buildApp(
       reply: FastifyReply,
     ): Promise<void> {
       let subject: unknown = null;
+      let tokenVersion: unknown = null;
       try {
         const payload = (await request.jwtVerify()) as unknown as {
           sub?: unknown;
+          tv?: unknown;
         };
         subject = payload.sub;
+        tokenVersion = payload.tv;
       } catch {
         await reply.code(401).send({
           error: {
@@ -101,7 +105,7 @@ export async function buildApp(
         return;
       }
       const user = await store.findUserById(subject);
-      if (user === null) {
+      if (user === null || tokenVersion !== user.tokenVersion) {
         await reply.code(401).send({
           error: {
             code: "UNAUTHORIZED",

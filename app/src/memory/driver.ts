@@ -33,11 +33,22 @@ export function firstRow<T>(rows: T[]): T | undefined {
   return rows.length > 0 ? rows[0] : undefined;
 }
 
-/** Normalizes whatever a driver returns for a BLOB column into a fresh Uint8Array. */
+/**
+ * Normalizes whatever a driver returns for a BLOB column into a fresh
+ * Uint8Array. Drivers disagree on the shape (Buffer, Uint8Array, ArrayBuffer,
+ * DataView, plain number arrays), so every view/array shape is accepted —
+ * only genuinely non-binary values throw.
+ */
 export function toBytes(value: unknown): Uint8Array {
   if (value instanceof Uint8Array) return new Uint8Array(value);
   if (value instanceof ArrayBuffer) return new Uint8Array(value);
-  if (value instanceof SharedArrayBuffer) return new Uint8Array(value);
+  if (typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer) {
+    return new Uint8Array(value);
+  }
+  if (ArrayBuffer.isView(value)) {
+    return new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+  }
+  if (Array.isArray(value)) return Uint8Array.from(value);
   throw new Error(`Expected a BLOB column, got ${typeof value}`);
 }
 

@@ -6,6 +6,9 @@ export interface UserRecord {
   email: string;
   passwordHash: string;
   createdAt: string;
+  // Bumped on password change; access tokens carry this version and
+  // authenticate rejects tokens whose version no longer matches.
+  tokenVersion: number;
 }
 
 export interface RefreshRecord {
@@ -40,6 +43,9 @@ export interface AuthStore {
   // instead so reuse can be detected (REFRESH_REUSED).
   removeRefreshToken(id: string): Promise<void>;
   updatePasswordHash(userId: string, passwordHash: string): Promise<void>;
+  // Bumps the user's token version, immediately invalidating outstanding
+  // access tokens. Returns the new version for the fresh session.
+  revokeUserAccessTokens(userId: string): Promise<number>;
   // Revokes every refresh token the user holds (sign out all devices).
   revokeUserRefreshTokens(userId: string): Promise<void>;
   // Deletes the user row plus every row owned by the user across all
@@ -52,6 +58,7 @@ interface UserRow {
   email: string;
   password_hash: string;
   created_at: Date;
+  token_version: number;
 }
 
 interface RefreshRow {
@@ -69,6 +76,7 @@ function toUser(r: UserRow): UserRecord {
     email: r.email,
     passwordHash: r.password_hash,
     createdAt: r.created_at.toISOString(),
+    tokenVersion: r.token_version,
   };
 }
 
@@ -99,7 +107,7 @@ export class PgAuthStore implements AuthStore {
     const res = await this.pool.query<UserRow>(
       `INSERT INTO users (email, password_hash) VALUES ($1, $2)
        ON CONFLICT (email) DO NOTHING
-       RETURNING id, email, password_hash, created_at`,
+       RETURNING id, email, password_hash, created_at, token_version`,
       [email, passwordHash],
     );
     const row = res.rows[0];
@@ -108,7 +116,7 @@ export class PgAuthStore implements AuthStore {
 
   async findUserByEmail(email: string): Promise<UserRecord | null> {
     const res = await this.pool.query<UserRow>(
-      `SELECT id, email, password_hash, created_at FROM users
+      `SELECT id, email, password_hash, created_at, token_version FROM users
        WHERE email = $1 AND deleted_at IS NULL`,
       [email],
     );
@@ -118,7 +126,7 @@ export class PgAuthStore implements AuthStore {
 
   async findUserById(id: string): Promise<UserRecord | null> {
     const res = await this.pool.query<UserRow>(
-      `SELECT id, email, password_hash, created_at FROM users
+      `SELECT id, email, password_hash, created_at, token_version FROM users
        WHERE id = $1 AND deleted_at IS NULL`,
       [id],
     );
@@ -176,6 +184,19 @@ export class PgAuthStore implements AuthStore {
       userId,
       passwordHash,
     ]);
+  }
+
+  async revokeUserAccessTokens(userId: string): Promise<number> {
+    const res = await this.pool.query<{ token_version: number }>(
+      `UPDATE users SET token_version = token_version + 1 WHERE id = $1
+       RETURNING token_version`,
+      [userId],
+    );
+    const row = res.rows[0];
+    if (row === undefined) {
+      throw new Error("unknown user");
+    }
+    return row.token_version;
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {
@@ -245,6 +266,7 @@ export class MemoryAuthStore implements AuthStore {
       email,
       passwordHash,
       createdAt: new Date().toISOString(),
+      tokenVersion: 0,
     };
     this.users.set(user.id, user);
     this.usersByEmail.set(email, user.id);
@@ -313,6 +335,16 @@ export class MemoryAuthStore implements AuthStore {
     if (user !== undefined) {
       this.users.set(userId, { ...user, passwordHash });
     }
+  }
+
+  async revokeUserAccessTokens(userId: string): Promise<number> {
+    const user = this.users.get(userId);
+    if (user === undefined) {
+      throw new Error("unknown user");
+    }
+    const tokenVersion = user.tokenVersion + 1;
+    this.users.set(userId, { ...user, tokenVersion });
+    return tokenVersion;
   }
 
   async revokeUserRefreshTokens(userId: string): Promise<void> {

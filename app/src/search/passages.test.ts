@@ -139,4 +139,59 @@ describe('resultRelevance', () => {
     expect(resultRelevance(q, wrong)).toBeLessThan(0.6);
     expect(resultRelevance(q, right)).toBe(1);
   });
+
+  it('does not count substring accidents as hits', () => {
+    const q = 'stock price today';
+    expect(
+      resultRelevance(q, [{ title: 'Livestock farming guide', snippet: 'cattle and feed' }])
+    ).toBe(0);
+    expect(resultRelevance(q, [{ title: 'AAPL stock price', snippet: 'quote and chart' }])).toBe(1);
+  });
+});
+
+describe('whole-word matching', () => {
+  it('does not match stock in livestock or cats in certificate', () => {
+    const livestock =
+      'Livestock farming covers cattle, feed schedules and pasture rotation for ranchers.';
+    expect(rankChunks(livestock, 'stock price today', [])).toHaveLength(0);
+    const certs =
+      'This certificate program documents completion with an official seal for graduates.';
+    expect(rankChunks(certs, 'lost cats near me', [])).toHaveLength(0);
+  });
+
+  it('matches plurals both ways without conflating news and new', () => {
+    const movies = 'The best movie of the year surprised critics and audiences alike last weekend.';
+    expect(rankChunks(movies, 'best movies 2026', []).length).toBeGreaterThan(0);
+    const cats = 'Lost cats are often found near home within the first two days.';
+    expect(rankChunks(cats, 'lost cat near me', []).length).toBeGreaterThan(0);
+    const fresh = 'A brand new day for the whole neighborhood after the long storm.';
+    expect(rankChunks(fresh, 'latest news today', [])).toHaveLength(0);
+  });
+
+  it('still matches words the old stemmer mangled', () => {
+    const glass = 'The glass screen on this phone scratches more easily than expected.';
+    expect(rankChunks(glass, 'phone glass durability', []).length).toBeGreaterThan(0);
+  });
+});
+
+describe('table rows', () => {
+  const STOCKS = [
+    'Stock movers for the trading session with live price updates every minute.',
+    'AAPL · Apple Inc. price and change summary for today.',
+    '| AAPL | 232.50 | +1.2% |',
+    '| MSFT | 428.10 | -0.4% |',
+    'Home | News | Sport | Weather | Contact',
+  ].join('\n');
+
+  it('keeps pipe-delimited data rows instead of dropping them as menus', () => {
+    const chunks = chunkText(STOCKS);
+    expect(chunks.some((c) => c.includes('AAPL') && c.includes('232.50'))).toBe(true);
+    expect(chunks.some((c) => c.includes('MSFT') && c.includes('428.10'))).toBe(true);
+    expect(chunks.some((c) => c.includes('Home | News'))).toBe(false);
+  });
+
+  it('ranks the matching table row for stock queries', () => {
+    const out = selectRelevantPassages(STOCKS, 'AAPL stock price', 200);
+    expect(out).toContain('232.50');
+  });
 });

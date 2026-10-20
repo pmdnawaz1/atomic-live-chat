@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { JsonLd } from "@/components/json-ld";
+import { WaitlistForm } from "@/components/waitlist-form";
 import { PhoneMock } from "@/components/phone-mock";
 import {
   Accordion,
@@ -90,7 +91,7 @@ export default function Home() {
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            No sign-up. The AI model is a one-time download of about 800 MB.
+            No sign-up. Each model is a separate download — grab the first one on Wi-Fi.
           </p>
         </div>
         <PhoneMock />
@@ -103,7 +104,7 @@ export default function Home() {
             ["0", "analytics or ad trackers"],
             ["0", "accounts needed"],
             ["AES-256", "encryption on your phone"],
-            ["100%", "of chatting works offline"],
+            ["100%", "of chatting works offline, once a model is downloaded"],
           ].map(([value, label]) => (
             <div key={label}>
               <dt className="sr-only">{label}</dt>
@@ -170,7 +171,7 @@ export default function Home() {
             {
               icon: ShieldCheck,
               title: "Personas for real life",
-              body: "Everyday help, writing coach, philosophy, a gentle listener, general health info. Each with its own tone and defaults.",
+              body: "Everyday help, writing coach, philosophy, a gentle listener, general health info, plus study, code and translation help. Each with its own tone and defaults.",
             },
           ].map(({ icon: Icon, title, body }) => (
             <div key={title} className="rounded-2xl bg-muted/60 p-6">
@@ -193,11 +194,11 @@ export default function Home() {
             </h2>
             <p className="mt-4 text-lg text-muted-foreground">
               Most AI apps are free because your conversations are the product, or the training
-              data. We built this one so there&apos;s nothing to sell. These are the only three
-              situations where anything leaves your phone.
+              data. We built this one so there&apos;s nothing to sell. These are the only four
+              situations where anything leaves your phone: model downloads, web search, pages you open in the built-in browser, and optional sync.
             </p>
           </div>
-          <div className="mt-12 grid gap-4 lg:grid-cols-3">
+          <div className="mt-12 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <div className="rounded-2xl border-2 border-emerald-600/50 p-6 dark:border-emerald-400/40">
               <p className="text-xs font-bold tracking-wider text-emerald-700 uppercase dark:text-emerald-400">
                 Always
@@ -218,8 +219,30 @@ export default function Home() {
               <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">
                 <li>Sent directly from your phone, never through us</li>
                 <li>DuckDuckGo by default, Bing as a backup</li>
-                <li>Only the question, not your chat history</li>
+                <li>Only your question, plus a few topic words on follow-ups — never your full history</li>
                 <li>Off unless you tap Search or ask about something current</li>
+              </ul>
+            </div>
+            <div className="rounded-2xl border p-6">
+              <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+                Only when you download a model
+              </p>
+              <h3 className="mt-2 text-lg font-semibold">The model file comes from Hugging Face</h3>
+              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">
+                <li>Each model is a separate download, fetched once</li>
+                <li>Sent straight from your phone, never through us</li>
+                <li>Hugging Face sees your IP and which file you asked for</li>
+              </ul>
+            </div>
+            <div className="rounded-2xl border p-6">
+              <p className="text-xs font-bold tracking-wider text-muted-foreground uppercase">
+                Only when you browse
+              </p>
+              <h3 className="mt-2 text-lg font-semibold">Pages you open load directly</h3>
+              <ul className="mt-3 list-disc space-y-1.5 pl-5 text-muted-foreground">
+                <li>Opening a source loads the site, like any browser</li>
+                <li>Sites may set their own cookies on your phone</li>
+                <li>Nothing passes through our servers</li>
               </ul>
             </div>
             <div className="rounded-2xl border p-6">
@@ -302,7 +325,7 @@ export default function Home() {
         </div>
         <p className="mt-4 text-sm text-muted-foreground">
           General categories as of October 2026, not individual products. Plenty of apps sit
-          somewhere in between.
+          somewhere in between. You can also import your own GGUF model files in the app.
         </p>
       </section>
 
@@ -324,7 +347,7 @@ export default function Home() {
             </li>
             <li>
               <strong className="text-foreground">The first chat takes a minute.</strong> It
-              downloads the model once (about 800 MB), so do it on Wi-Fi.
+              downloads a model first (each model is a separate download), so do it on Wi-Fi.
             </li>
             <li>
               <strong className="text-foreground">Older phones are slower.</strong> On a mid-range
@@ -361,11 +384,15 @@ export default function Home() {
           <p className="mx-auto mt-4 max-w-xl text-lg text-muted-foreground">
             Try it for a week. Ask it the stuff you&apos;d never type into a cloud chatbot.
           </p>
-          <Button asChild size="lg" className="mt-8 h-12 rounded-full px-7 text-base">
-            <a href={cta.href} {...ctaProps}>
-              {cta.label}
-            </a>
-          </Button>
+          {cta.external ? (
+            <Button asChild size="lg" className="mt-8 h-12 rounded-full px-7 text-base">
+              <a href={cta.href} {...ctaProps}>
+                {cta.label}
+              </a>
+            </Button>
+          ) : (
+            <WaitlistForm />
+          )}
         </div>
       </section>
     </>
