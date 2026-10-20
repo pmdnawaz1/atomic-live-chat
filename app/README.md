@@ -16,10 +16,11 @@ the full architecture and rationale.
   fallback when DuckDuckGo fails; optional user-supplied Brave/Tavily API
   key in Settings — every search call goes straight from the phone to the
   provider, never through a backend of ours
-- Zustand + MMKV for local state/persistence (chats, settings, API keys all
+- Zustand + MMKV for local state/persistence (chats, settings all
   stay on-device), encrypted at rest with a key held in the OS keychain/
   keystore (`expo-secure-store`) — not just an on-device promise, an
-  encrypted-on-device one
+  encrypted-on-device one. Provider API keys live in SecureStore directly
+  (`src/store/apiKeys`), never in the MMKV blob
 - `src/memory`: per-message pipeline (rewrite → classify → retrieve →
   budgeted context → stream → background write-back) on one SQLite file
   via `@op-engineering/op-sqlite`, with FTS5 + vector hybrid recall and
@@ -39,17 +40,19 @@ src/
   search/       search providers (DuckDuckGo + Bing fallback, Brave/Tavily), grounding/RAG glue,
                 fetch → extract → rank cited passages
   llm/          engine sessions: ExecuTorch builtin (useBuiltinAssistant) + llama.rn
-                fallback for user-registered GGUF files (llamaEngine)
+                fallback for user-registered GGUF files (llamaEngine),
+                history-free one-shot intent classify (classify)
   models/       model catalog + picker screen, storage meter, custom GGUF registration
   memory/       per-message pipeline: SQLite store, rewrite/classify, rolling
-                summary, budgeted context, caches, fact extraction, recall,
-                background write-back, Memory screen
+                summary, budgeted context, caches, fact extraction, hybrid +
+                graph recall, background write-back, Memory screen
   network/      offline detection hook (grounding/search pause when offline)
   notifications/ local notifications (download complete, response ready)
   onboarding/   first-run explainer, shown once
   personas/     system-prompt presets per use case (+ composer slash commands)
   settings/     persona/model/search-provider settings screen (+ pinned memory notes)
   store/        zustand stores (chat threads, settings, memory) backed by MMKV
+                (+ SecureStore API-key module with v0→v1 migration)
   sync/         accounts/sync client (dirty-queue engine, token storage, share/import)
   navigation/   native-stack + sidebar shell (plus onboarding gate)
   logging/      per-turn trace log (search, token budget, generation, write-back)
@@ -197,7 +200,7 @@ re-apply the release `signingConfigs` block in `android/app/build.gradle`
   `babel.config.js` manually, it'll run twice.
 - Reanimated 4.6+ wants `react-native-worklets@0.12.x`, but Expo SDK 57's
   `expo-modules-core` pins worklets to `^0.10.0`. We're on
-  `react-native-reanimated@4.5.5` + `react-native-worklets@0.10.4`, which
+  `react-native-reanimated@4.5.1` + `react-native-worklets@0.10.1`, which
   satisfies both that and `react-native-executorch`'s
   `>=0.10.0 <0.13.0` peer range. Don't bump reanimated past the 4.5.x line
   without also checking expo-modules-core's worklets peer range.

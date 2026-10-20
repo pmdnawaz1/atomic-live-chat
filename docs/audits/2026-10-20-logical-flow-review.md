@@ -540,4 +540,9 @@ Website / docs corrections:
 - Still open: the privacy-policy domain itself (product decision —
   `PRIVACY_POLICY_URL`/`CONTACT_EMAIL` placeholders; UI hides those rows
   until set) and W3's server-side tracking half.
+- Memory-probe eval added (`mem-` cases: fact, pinned, summary, graph
+  recall against the real model). First run caught a real bug:
+  `rollSummary` evicted oldest-first with a mid-word cut, so the summary
+  forgot conversation starts — fixed to oldest-kept with word-boundary
+  truncation, covered by unit tests. Suite now 17 cases, 96.0%.
 

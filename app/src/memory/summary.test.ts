@@ -23,14 +23,22 @@ describe('extractiveSummary', () => {
 });
 
 describe('rollSummary', () => {
-  it('appends new coverage and drops the oldest over budget', () => {
+  it('appends new coverage and keeps the oldest over budget', () => {
     const prev = 'user: early stuff';
     const out = rollSummary(prev, [{ role: 'user', content: 'later decision: ship it' }], 1000);
     expect(out).toContain('early stuff');
     expect(out).toContain('ship it');
+    // Over budget the tail sheds first: the oldest turns left the window
+    // long ago, so the summary is the only place that still has them.
     const tight = rollSummary('a'.repeat(100), [{ role: 'user', content: 'b'.repeat(100) }], 60);
     expect(tight.length).toBeLessThanOrEqual(60);
-    expect(tight).toContain('b');
+    expect(tight).toContain('a');
+    expect(tight).not.toContain('b');
+  });
+
+  it('cuts on a word boundary, never mid-word', () => {
+    const tight = rollSummary('alpha beta gamma', [{ role: 'user', content: 'delta' }], 20);
+    expect(tight).toBe('alpha beta gamma…');
   });
 });
 

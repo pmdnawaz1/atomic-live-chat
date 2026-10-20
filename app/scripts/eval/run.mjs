@@ -11,6 +11,7 @@
  *   node scripts/eval/run.mjs                 # all cases, cached web fixtures
  *   node scripts/eval/run.mjs --refresh       # re-search the web, update fixtures
  *   node scripts/eval/run.mjs --only gold     # cases whose id contains "gold"
+ *   node scripts/eval/run.mjs --only mem-     # memory probe cases only
  *   node scripts/eval/run.mjs --temp 0.8      # override sampling temperature
  *   node scripts/eval/run.mjs --runs 3        # repeat each case (sampling noise)
  *
@@ -47,6 +48,11 @@ function buildAppModules() {
     'src/personas/index.ts',
     'src/llm/sanitize.ts',
     'src/llm/generation.ts',
+    'src/memory/pipeline.ts',
+    'src/memory/context.ts',
+    'src/memory/embed.ts',
+    'src/memory/store.ts',
+    'src/memory/__testutil__/betterSqlite3Driver.ts',
   ];
   try {
     execFileSync(
@@ -83,6 +89,11 @@ function buildAppModules() {
     personas: load('personas/index.js'),
     sanitize: load('llm/sanitize.js'),
     generation: load('llm/generation.js'),
+    memPipeline: load('memory/pipeline.js'),
+    memContext: load('memory/context.js'),
+    memEmbed: load('memory/embed.js'),
+    memStore: load('memory/store.js'),
+    memTest: load('memory/__testutil__/betterSqlite3Driver.js'),
   };
 }
 
@@ -104,6 +115,46 @@ async function groundingFor(c, grounding) {
   fs.mkdirSync(FIXTURES, { recursive: true });
   fs.writeFileSync(file, JSON.stringify(fixture, null, 2));
   return fixture;
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Memory probe setup: seed a fresh in-memory DB through the real
+// write-back path, then plan the probe turn exactly like AssistantSession.
+// ---------------------------------------------------------------------------
+async function memoryFor(c, mods) {
+  const m = c.memory;
+  const db = new mods.memStore.MemoryDb(mods.memTest.openTestDriver());
+  db.init();
+  const embedder = mods.memEmbed.createEmbedder();
+  const sessionId = `eval-${c.id}`;
+  const base = 1_700_000_000_000;
+  let i = 0;
+  const seedTurn = (userText, assistantText) =>
+    mods.memPipeline.writeBackTurn({
+      db,
+      embedder,
+      sessionId,
+      userText,
+      assistantText,
+      now: base + i++ * 1000,
+    });
+  if (m.seedFirst) await seedTurn(m.seedFirst.user, m.seedFirst.assistant);
+  for (let n = 1; n <= (m.fillerTurns ?? 0); n++) {
+    await seedTurn(
+      m.fillerUser.replace('{n}', String(n)),
+      m.fillerAssistant.replace('{n}', String(n))
+    );
+  }
+  for (const t of m.seed ?? []) await seedTurn(t.user, t.assistant);
+  const plan = await mods.memPipeline.planTurn({
+    text: c.question,
+    history: [],
+    db,
+    embedder,
+    sessionId,
+  });
+  db.close();
+  return { plan, pinned: m.pinned ?? [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -151,7 +202,7 @@ const HEDGE_OPENERS =
 
 const norm = (s) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
-function grade(c, reply, context) {
+function grade(c, reply, context, mem) {
   const checks = [];
   const add = (name, pass, why) => checks.push({ name, pass, why: pass ? '' : why });
   const lines = reply.split('\n');
@@ -218,6 +269,13 @@ function grade(c, reply, context) {
     const missing = c.expect.mentions.filter((m) => !norm(reply).includes(norm(m)));
     add('states the right fact', missing.length === 0, `missing: ${missing.join(', ')}`);
   }
+  if (c.memory) {
+    // Guards vacuous passes: if retrieval returned nothing, a "correct"
+    // reply came from the model's weights, not from memory.
+    const recalled =
+      (mem?.pinned.length ?? 0) + (mem?.plan.facts.length ?? 0) + (mem?.plan.memories.length ?? 0);
+    add('memory recalled', recalled > 0, 'plan returned no facts/memories');
+  }
   add(
     'no junk footer',
     !/^\s*\[[^\]]{3,}\]\s*$|^\s*(sources?|references?|source references)\s*:/im.test(reply),
@@ -244,7 +302,7 @@ async function main() {
   const { composePrompt } = mods.grounding;
   const { sanitizeModelText } = mods.sanitize;
   const postProcess = mods.sanitize.cleanAssistantReply ?? sanitizeModelText;
-  const temperature = opt('temp') ? Number(opt('temp')) : mods.generation.CHAT_TEMPERATURE;
+  const defaultTemp = mods.generation.CHAT_TEMPERATURE;
   const maxTokens = mods.generation.CHAT_MAX_NEW_TOKENS;
   const runs = Number(opt('runs') ?? 1);
   const persona = mods.personas.PERSONAS.general;
@@ -261,20 +319,40 @@ async function main() {
 
   const rows = [];
   for (const c of cases) {
+    const temperature = opt('temp') ? Number(opt('temp')) : (c.temp ?? defaultTemp);
     const fixture = c.web ? await groundingFor(c, mods.grounding) : null;
+    const mem = c.memory ? await memoryFor(c, mods) : null;
+    // Same assembly as AssistantSession: plan → budget → compose.
+    const ctx = mem
+      ? mods.memContext.buildContext({
+          contextTokens: 4096,
+          systemPrompt: persona.systemPrompt,
+          pinnedFacts: [...mem.pinned, ...mem.plan.facts],
+          recentTurns: [],
+          summary: mem.plan.summary,
+          memories: mem.plan.memories,
+          webBlock: fixture?.contextBlock || undefined,
+        })
+      : null;
     const prompt = composePrompt({
-      question: c.question,
-      contextBlock: fixture?.contextBlock || undefined,
+      question: mem ? mem.plan.rewritten : c.question,
+      contextBlock: ctx?.webBlock ?? fixture?.contextBlock ?? undefined,
+      pinnedNotes: ctx?.pinnedFacts,
+      summary: ctx?.summary,
+      memories: ctx?.memories,
       searchFailed: c.web && !fixture?.contextBlock ? 'no results' : undefined,
     });
     for (let r = 0; r < runs; r++) {
       const out = await chat(persona.systemPrompt, prompt, temperature, maxTokens);
       const reply = postProcess(out.text);
-      const g = grade(c, reply, fixture?.contextBlock ?? '');
-      rows.push({ c, run: r + 1, reply, raw: out.text, ...out, ...g, prompt });
+      const g = grade(c, reply, fixture?.contextBlock ?? '', mem);
+      rows.push({ c, run: r + 1, reply, raw: out.text, ...out, ...g, prompt, temperature });
       const bad = g.checks.filter((x) => !x.pass).map((x) => x.name);
+      const memInfo = mem
+        ? ` mem:f${mem.plan.facts.length}/m${mem.plan.memories.length}${mem.plan.summary ? '/s' : ''}`
+        : '';
       console.log(
-        `${(g.score * 100).toFixed(0).padStart(4)}%  ${c.id.padEnd(20)} ${String(out.ms).padStart(6)}ms  ${bad.length ? 'FAIL: ' + bad.join(', ') : 'ok'}`
+        `${(g.score * 100).toFixed(0).padStart(4)}%  ${c.id.padEnd(20)} ${String(out.ms).padStart(6)}ms${memInfo}  ${bad.length ? 'FAIL: ' + bad.join(', ') : 'ok'}`
       );
     }
   }
@@ -283,9 +361,8 @@ async function main() {
   const failCounts = {};
   for (const r of rows)
     for (const x of r.checks) if (!x.pass) failCounts[x.name] = (failCounts[x.name] ?? 0) + 1;
-  console.log(
-    `\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temperature}, ${rows.length} replies)`
-  );
+  const temps = [...new Set(rows.map((r) => r.temperature))].join('/');
+  console.log(`\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temps}, ${rows.length} replies)`);
   for (const [k, v] of Object.entries(failCounts).sort((a, b) => b[1] - a[1]))
     console.log(`  ${v}× ${k}`);
 
@@ -295,7 +372,7 @@ async function main() {
   const md = [
     `# Eval ${stamp}`,
     ``,
-    `Overall **${(overall * 100).toFixed(1)}%** · temperature ${temperature} · ${rows.length} replies · model at ${LLM_URL}`,
+    `Overall **${(overall * 100).toFixed(1)}%** · temperature ${temps} · ${rows.length} replies · model at ${LLM_URL}`,
     ``,
     `| case | score | failed checks | time |`,
     `|---|---|---|---|`,
@@ -334,11 +411,11 @@ async function main() {
     JSON.stringify(
       {
         stamp,
-        temperature,
         overall,
-        rows: rows.map(({ c, run, reply, score, checks, ms }) => ({
+        rows: rows.map(({ c, run, reply, score, checks, ms, temperature }) => ({
           id: c.id,
           run,
+          temperature,
           score,
           checks,
           ms,

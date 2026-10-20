@@ -24,6 +24,15 @@ The build fails if `NEXT_PUBLIC_SITE_URL` or `NEXT_PUBLIC_CONTACT_EMAIL` is
 missing. Without them, canonical links and the sitemap would point at the wrong
 place.
 
+## Test
+
+```sh
+npm test        # copy regression + route/content assertions (node --test)
+npm run lint    # eslint (Next.js config)
+```
+
+Both run in CI alongside the production build.
+
 ## Deploy (Cloudflare Pages, free)
 
 1. Create a Pages project, connect the repo, set the root directory to `website`.
@@ -50,9 +59,13 @@ preview image.
 |---|---|
 | Product name, URLs, description | `src/lib/site.ts` |
 | FAQ (page + structured data) | `src/lib/faq.ts` |
-| Home page | `src/app/page.tsx` |
+| Home page | `src/app/page.tsx` (final CTA shows `WaitlistForm` until a Play URL exists) |
 | Privacy policy | `src/app/privacy/page.tsx` (bump `privacyUpdated` in `site.ts` when it changes) |
+| Blog | `src/app/blog/` (index + `[slug]`), metadata in `src/lib/posts.ts`, bodies in `src/lib/post-content.tsx` |
+| Changelog | `src/app/changelog/page.tsx`, entries in `src/lib/changelog.ts` (newest first) |
+| Waitlist form | `src/components/waitlist-form.tsx` (validated mailto-compose, no backend yet) |
 | SEO routes | `src/app/{sitemap,robots,manifest}.ts`, `opengraph-image.tsx` |
+| Tests | `tests/*.test.mjs` (`npm test`): copy regression + route/content assertions |
 
 Keep the privacy policy in step with the app. If the app starts sending
 anything new off the phone, the policy has to say so first.
