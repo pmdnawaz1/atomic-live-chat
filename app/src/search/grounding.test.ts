@@ -110,7 +110,7 @@ describe('composePrompt', () => {
 
 describe('cleanSearchQuery', () => {
   it('strips chat filler but keeps the actual question', () => {
-    expect(cleanSearchQuery('whats fabous movue 2026 check web')).toBe('whats fabous movue 2026');
+    expect(cleanSearchQuery('whats fabous movue 2026 check web')).toBe('fabous movue 2026');
     expect(cleanSearchQuery('google it: iphone 17 price')).toBe('iphone 17 price');
     expect(cleanSearchQuery('search the internet for gold price')).toBe('gold price');
     expect(cleanSearchQuery('search for gold price today')).toBe('gold price today');
@@ -119,6 +119,14 @@ describe('cleanSearchQuery', () => {
 
   it('never returns an empty query', () => {
     expect(cleanSearchQuery('check web')).toBe('check web');
+  });
+
+  it('drops a leading question word so the engine can spell-correct', () => {
+    // "whats the wather like today" is matched to WhatsApp by the engine;
+    // without the opener it is corrected to the weather page.
+    expect(cleanSearchQuery('whats the wather like today')).toBe('the wather like today');
+    expect(cleanSearchQuery("What's the weather like today?")).toBe('the weather like today?');
+    expect(cleanSearchQuery('hi whats weather in anantapur')).toBe('weather in anantapur');
   });
 });
 

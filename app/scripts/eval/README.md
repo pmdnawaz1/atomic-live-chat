@@ -106,3 +106,27 @@ failed, ready to run with `--cases`.
 | Bing fallback + relevance check, worked example instead of placeholders | 93.4%                                                    |
 | meta-sentence cleanup, small-talk steer                                 | 96.0%                                                    |
 | greeting-opener cleanup, corrected F1 expectation                       | 96.2%                                                    |
+| shared checks with the Quality Lab + hard-question bench                | 92.2% overall · 89.6% hard bench (new checks, see below) |
+| facts-first grounding, charset fix, copyable example removed            | device answers now state values with citations           |
+
+The last row is the device-driven round: the Quality Lab graded the
+conversations on a phone, which showed the model copying the prompt's
+worked example (Mount Everest for a weather question), narrating the
+sources, reading non-UTF-8 pages as "27 �C", and (after the first fixes)
+still slipping an IMD press release into a weather answer. The fixes —
+facts-first grounding, a windows-1252 decoder, a shape-only example, a
+news-prose filter — removed all of them (see `src/dev/quality/README.md`).
+
+Single runs at temp 0.3 move ±2 points; use `--runs 3` before comparing
+two versions.
+
+### Known limits of the 1.2B model
+
+- **Citations:** the model often omits the `[n]` marker even when the prompt
+  asks for it. The app shows the sources under the answer, so the user still
+  sees them; the check keeps the gap visible instead of hiding it.
+- **Clarification:** "Give me 3 dinner ideas" is answered with ideas, not a
+  question. The app has no clarify path yet (see the issue map in
+  `src/dev/quality/issues.ts`).
+- **Hard bench:** a few cases (exact arithmetic, multi-hop) are expected to
+  fail on a 1.2B model — they are there to show the gap, not to pass.

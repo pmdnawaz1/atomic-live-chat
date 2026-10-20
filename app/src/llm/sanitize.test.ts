@@ -49,6 +49,21 @@ describe('cleanAssistantReply', () => {
     const text = '- **Kokuho** — Japanese drama [3]\n- **NAZA** — thriller [3]';
     expect(cleanAssistantReply(text)).toBe(text);
   });
+  it('keeps a bold line that carries a value', () => {
+    const reply = ['**The search results show 32 °C.**', '- **Kokuho** — Japanese drama [3]'].join(
+      '\n'
+    );
+    expect(cleanAssistantReply(reply)).toContain('32 °C');
+  });
+
+  it('still drops a narration line that only looks like a bullet', () => {
+    // "**…**" is bold, not a list marker — the narration must be cleaned.
+    const reply =
+      '**The weather today is being discussed in various sources.**  \n' +
+      '- **Rampur** is currently warm, around 35°C, sunny.  ';
+    expect(cleanAssistantReply(reply)).not.toContain('various sources');
+    expect(cleanAssistantReply(reply)).toContain('35°C');
+  });
 });
 
 describe('meta sentences', () => {

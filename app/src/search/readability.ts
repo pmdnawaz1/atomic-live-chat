@@ -76,6 +76,117 @@ function extractReadableText(html: string, maxChars = 4000): string {
 /** Largest page body accepted before reading: PDFs, images and huge dumps never reach memory. */
 const MAX_PAGE_BYTES = 512 * 1024;
 
+/** The 0x80–0x9F range of windows-1252 (the degree sign lives at 0xB0, but the smart quotes and dashes live here). */
+const CP1252_HIGH = [
+  '€',
+  '',
+  '‚',
+  'ƒ',
+  '„',
+  '…',
+  '†',
+  '‡',
+  'ˆ',
+  '‰',
+  'Š',
+  '‹',
+  'Œ',
+  '',
+  'Ž',
+  '',
+  '',
+  '‘',
+  '’',
+  '“',
+  '”',
+  '•',
+  '–',
+  '—',
+  '˜',
+  '™',
+  'š',
+  '›',
+  'œ',
+  '',
+  'ž',
+  'Ÿ',
+];
+
+/** windows-1252 / latin-1 decoding, for pages that are not UTF-8. */
+function decodeWindows1252(bytes: Uint8Array): string {
+  let out = '';
+  for (const b of bytes) {
+    out += b < 0x80 || b > 0x9f ? String.fromCharCode(b) : (CP1252_HIGH[b - 0x80] ?? '');
+  }
+  return out;
+}
+
+/** UTF-8 decoding that works without a TextDecoder polyfill. */
+function decodeUtf8(bytes: Uint8Array): string {
+  const Decoder = (
+    globalThis as { TextDecoder?: new (enc: string) => { decode(b: Uint8Array): string } }
+  ).TextDecoder;
+  if (Decoder) {
+    try {
+      return new Decoder('utf-8').decode(bytes);
+    } catch {
+      // fall through to the manual decoder
+    }
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length;) {
+    const b = bytes[i]!;
+    if (b < 0x80) {
+      out += String.fromCharCode(b);
+      i += 1;
+    } else if (b < 0xe0) {
+      out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1]! & 0x3f));
+      i += 2;
+    } else if (b < 0xf0) {
+      out += String.fromCharCode(
+        ((b & 0x0f) << 12) | ((bytes[i + 1]! & 0x3f) << 6) | (bytes[i + 2]! & 0x3f)
+      );
+      i += 3;
+    } else {
+      out += String.fromCharCode(
+        ((b & 0x07) << 18) |
+          ((bytes[i + 1]! & 0x3f) << 12) |
+          ((bytes[i + 2]! & 0x3f) << 6) |
+          (bytes[i + 3]! & 0x3f)
+      );
+      i += 4;
+    }
+  }
+  return out;
+}
+
+/** The charset a page declares (its meta tag wins over the header). */
+function detectCharset(bytes: Uint8Array, headerCharset: string | null): string {
+  const head = decodeWindows1252(bytes.subarray(0, 2048));
+  const meta = head.match(/<meta[^>]+charset\s*=\s*["']?([\w-]+)/i)?.[1];
+  const declared = (meta ?? headerCharset ?? '').toLowerCase();
+  if (!declared) return 'utf-8';
+  if (declared.includes('1252') || declared.includes('8859-1') || declared === 'latin1') {
+    return 'windows-1252';
+  }
+  return 'utf-8';
+}
+
+/**
+ * Decodes a page body. `response.text()` assumes UTF-8, but plenty of pages
+ * (weather portals, older Indian sites) are windows-1252 — read as UTF-8
+ * their "27 °C" arrives as "27 �C", which breaks both the fact extraction
+ * and the model's copy of the value.
+ */
+export function decodePageBytes(bytes: Uint8Array, headerCharset: string | null = null): string {
+  const charset = detectCharset(bytes, headerCharset);
+  if (charset === 'windows-1252') return decodeWindows1252(bytes);
+  const text = decodeUtf8(bytes);
+  // A page that lies about its charset: invalid UTF-8 shows up as U+FFFD.
+  if (text.includes('�') && bytes.length > 0) return decodeWindows1252(bytes);
+  return text;
+}
+
 /** Fetches a page directly from the device and extracts readable text from it. */
 export async function fetchPageText(url: string, maxChars = 4000): Promise<string> {
   const response = await fetchWithTimeout(
@@ -97,6 +208,21 @@ export async function fetchPageText(url: string, maxChars = 4000): Promise<strin
   if (Number.isFinite(contentLength) && contentLength > MAX_PAGE_BYTES) {
     throw new Error(`Skipping ${url}: page too large (${contentLength} bytes)`);
   }
-  const html = await response.text();
+  const html = await readResponseHtml(response);
   return extractReadableText(html, maxChars);
+}
+
+/**
+ * Reads the body as bytes and decodes it with the page's own charset.
+ * Falls back to `text()` when the runtime cannot give bytes.
+ */
+async function readResponseHtml(response: Response): Promise<string> {
+  const headerCharset =
+    response.headers?.get?.('content-type')?.match(/charset\s*=\s*["']?([\w-]+)/i)?.[1] ?? null;
+  try {
+    const buffer = await response.arrayBuffer();
+    return decodePageBytes(new Uint8Array(buffer), headerCharset);
+  } catch {
+    return await response.text();
+  }
 }

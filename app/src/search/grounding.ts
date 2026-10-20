@@ -16,6 +16,10 @@ import { cosineSim, rrfFuse } from '../memory/vectors';
 /**
  * Strips chat filler that hurts a search query ("… check web", "google it",
  * "search the internet for …"). The search engine copes with typos itself.
+ *
+ * A leading question word is stripped as well: "whats the wather like today"
+ * sent as-is is matched by the engine to *WhatsApp*, while "the wather like
+ * today" is spell-corrected to the weather page the user meant.
  */
 export function cleanSearchQuery(text: string): string {
   const cleaned = text
@@ -29,7 +33,18 @@ export function cleanSearchQuery(text: string): string {
     // Dangling connectors left by the filler strip ("google it: X" → ": X").
     .replace(/^[-:–—,;.!?'"()[\]]+/, '')
     .trim();
-  return cleaned.length >= 3 ? cleaned : text.trim();
+  const withoutOpener = cleaned
+    // A greeting first ("hi whats weather in anantapur").
+    .replace(/^(?:so|hey|hi|ok|okay|well|um|please)\s+/i, '')
+    // Then the question word itself: "whats" is what the engine matches to
+    // WhatsApp, and "what is"/"how do" only slow it down.
+    .replace(
+      /^(?:what(?:'s|’s|s| is| are| was| were)?|how(?:'s|’s|s| is| are| was| were)?|why(?:'s|’s|s| is| do| does)?|tell\s+me|can\s+you|could\s+you)\b\s*/i,
+      ''
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+  return withoutOpener.length >= 3 ? withoutOpener : cleaned.length >= 3 ? cleaned : text.trim();
 }
 
 /**
@@ -119,6 +134,8 @@ const SNIPPET_CHARS = 160;
 /** Max evidence lines per source and their length. */
 const MAX_FACTS = 2;
 const FACT_CHARS = 220;
+/** A single prose passage is capped: facts lead, prose is context. */
+const PASSAGE_CHARS = 600;
 /** Share of the budget evidence lines may take before snippets/passages. */
 const FACT_BUDGET_SHARE = 0.6;
 /** Titles repeat the query itself ("weather") plus the entity ("Hyderabad"). */
@@ -350,9 +367,13 @@ export async function buildGroundingContext(
 
   const picked: Record<number, { chunk: string; index: number }[]> = {};
   for (const c of ranked) {
-    if (c.chunk.length + 1 > budget) continue;
-    (picked[c.source] ??= []).push(c);
-    budget -= c.chunk.length + 1;
+    // One noisy page (a weather strip with every metric) must not eat the
+    // whole window: facts lead, prose follows, each passage is capped.
+    const chunk =
+      c.chunk.length > PASSAGE_CHARS ? `${c.chunk.slice(0, PASSAGE_CHARS).trimEnd()}…` : c.chunk;
+    if (chunk.length + 1 > budget) continue;
+    (picked[c.source] ??= []).push({ chunk, index: c.index });
+    budget -= chunk.length + 1;
   }
 
   // Tight budget: rather than yielding zero passages, truncate the best one.
@@ -515,12 +536,12 @@ export function composePrompt({
         `Start with one or two sentences that directly answer, with the key fact in bold and its source number. ` +
         `Take concrete values (temperature, price, score, date, name) from the "Key facts" lines. ` +
         `Never open with "Based on the search results", "The search results provide", "Here are the key points" or a description of the websites; write about the topic itself. ` +
-        `If the answer is several things (movies, products, places, news items), follow with a bullet list, one item per line: bold name, a dash, one short detail, source number. ` +
+        `Never name a website: put the source number in brackets instead, like [1]. ` +
+        `If the answer is several items, follow with a bullet list, one item per line: bold name, a dash, one short detail, source number. ` +
         `For a single fact, skip the list.\n\n` +
-        `Format example only, on a different topic:\n` +
-        `The tallest mountains are in the Himalayas, led by **Mount Everest** at 8,849 m [1].\n` +
-        `- **K2** — 8,611 m, on the Pakistan–China border [2]\n` +
-        `- **Kangchenjunga** — 8,586 m, between Nepal and India [3]\n\n` +
+        `Shape of an answer (placeholders only — they are not content, and the topic is always the question above):\n` +
+        `<the fact, with the number from the results> [1]\n` +
+        `- **<name>** — <one short detail> [1]\n\n` +
         `Copy names and figures exactly as the results give them; never invent one. ` +
         `Write about the topic, not the results: no "[3] mentions", no "the sources say", no "check the links". ` +
         `If the results don't contain the answer, say so in one sentence and give what they do say.`

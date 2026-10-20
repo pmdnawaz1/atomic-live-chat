@@ -32,6 +32,21 @@ Settings → **Quality Lab (debug)**:
 Share the report from the screen (or copy the suggested eval cases) to turn
 a bad answer on a phone into a regression case.
 
+## From the phone, without touching the UI
+
+Debug builds keep a copy of the conversations in the app's own sandbox
+(`src/dev/DevExport.ts`), written on app start and whenever the app comes
+back to the foreground. The desktop script pulls it and grades it with the
+same checks:
+
+```sh
+node scripts/analyze/device.mjs                     # first device
+node scripts/analyze/device.mjs --serial <adb-serial>
+node scripts/analyze/device.mjs --cases > cases.json
+```
+
+See `scripts/analyze/README.md`.
+
 ## On the desktop
 
 ```sh

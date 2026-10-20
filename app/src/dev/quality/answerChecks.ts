@@ -42,6 +42,12 @@ export const CLARIFY_RE =
 export const norm = (s: string): string =>
   s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
+/** Like `norm`, but digit groups lose their separator: "1,161" matches "1161". */
+export const normLoose = (s: string): string =>
+  norm(s)
+    .replace(/(\d),(\d)/g, '$1$2')
+    .replace(/\s+/g, ' ');
+
 /** Numbers the answer states, ignoring citation markers. */
 function answerNumbers(text: string): string[] {
   const withoutCitations = text.replace(/\[\d+\]/g, ' ');
@@ -70,9 +76,17 @@ export function endsComplete(reply: string): boolean {
     .split('\n')
     .filter((l) => l.trim());
   const last = lines[lines.length - 1] ?? '';
+  if (!last) return false;
   // A bullet line legitimately ends without a full stop.
   if (/^\s*([-*•]|\d+[.)])\s+\S/.test(last)) return true;
-  return /[.!?)\]"'`…]\s*$/.test(last);
+  // A trailing citation is a finished answer ("…as expected [1]").
+  const withoutCitation = last.replace(/\s*\[\d+\]\s*$/, '').trim();
+  // Complete = does not end on a word. Punctuation, quotes and stray
+  // non-ASCII marks (a mangled dash) all count as finished.
+  if (!/[A-Za-z0-9]\s*$/.test(withoutCitation)) return true;
+  // A short reply that ends on a word ("All done") is finished; a long one
+  // that ends mid-sentence was cut off.
+  return reply.trim().length <= 25;
 }
 
 /**
@@ -193,7 +207,7 @@ export function gradeAnswer(input: QualityInput): QualityGrade {
     );
   }
   if (expect?.mentions?.length) {
-    const missing = expect.mentions.filter((m) => !norm(reply).includes(norm(m)));
+    const missing = expect.mentions.filter((m) => !normLoose(reply).includes(normLoose(m)));
     add(
       'states the right fact',
       missing.length === 0,
@@ -202,7 +216,7 @@ export function gradeAnswer(input: QualityInput): QualityGrade {
     );
   }
   if (expect?.keyPoints?.length) {
-    const missing = expect.keyPoints.filter((m) => !norm(reply).includes(norm(m)));
+    const missing = expect.keyPoints.filter((m) => !normLoose(reply).includes(normLoose(m)));
     add(
       'states the key points',
       missing.length === 0,
@@ -224,12 +238,21 @@ export function gradeAnswer(input: QualityInput): QualityGrade {
         'cited'
       );
     }
-    // Bold names in list items must exist in the scraped results.
+    // Bold names in list items must exist in the scraped results. Bold
+    // *labels* ("**Key skills sought:** …", "**Location**: …") are the
+    // model's own headings, not names it invented.
     const ctx = norm(context);
     const named = listLines
-      .map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+\*\*([^*\n]{2,60})\*\*/)?.[1])
-      .filter(Boolean)
-      .map((n) => n!.replace(/[:.,;]+$/, '').trim())
+      .map((l) => {
+        const bold = l.match(/^\s*(?:[-*•]|\d+[.)])\s+\*\*([^*\n]{2,60})\*\*(.*)$/);
+        if (!bold) return null;
+        const name = bold[1]!.replace(/[:.,;]+$/, '').trim();
+        const rest = (bold[2] ?? '').trim();
+        // "**Location**: …" — a label, not a name.
+        if (rest.startsWith(':') || name.endsWith(':')) return null;
+        return name;
+      })
+      .filter((n): n is string => !!n)
       .filter((n) => !/\d/.test(n) && !/[<>]/.test(n));
     const invented = named.filter((n) => !ctx.includes(norm(n)));
     add(

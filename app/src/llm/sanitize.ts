@@ -39,10 +39,12 @@ const FOOTER_LINE =
  * from prose lines; list items are left alone.
  */
 const META_SENTENCE =
-  /\b(across|from|in|by|on) (the )?(multiple|several|various|different|these|those|the) (search )?(sources|results|outlets|websites|sites)\b|\bcomes? from the (search )?results\b|^here'?s (a|the) (quick |concise |short )?(breakdown|summary|overview)( from the (search )?results)?\s*:?$|^here'?s what (the )?(search |web )?(sources|results) (indicate|say|show|suggest)\b|^the (search |web )?(results|sources) (provide|contain|show|indicate|give|mention|list|highlight|offer|are|is)\b|^here (are|is) (the|a|some) (key )?(points|findings|details|highlights|takeaways)\b|^each (source|result) (gives|provides|contains|mentions|lists|offers)\b|^these (search |web )?(results|sources)\b|\byou can find more (details|info|information)\b|\b(check|visit) (the )?(official|their) (website|site)\b/i;
+  /\b(across|from|in|by|on) (the )?(multiple|several|various|different|these|those|the) (search )?(sources|results|outlets|websites|sites)\b|\bcomes? from the (search )?results\b|^here'?s (a|the) (quick |concise |short )?(breakdown|summary|overview)( from the (search )?results)?\s*:?$|^here'?s what (the )?(search |web )?(sources|results) (indicate|say|show|suggest)\b|^the (search |web )?(results|sources) (provide|contain|show|indicate|give|mention|list|highlight|offer|are|is)\b|^here (are|is) (the|a|some) (key )?(points|findings|details|highlights|takeaways)\b|^each (source|result) (gives|provides|contains|mentions|lists|offers)\b|^these (search |web )?(results|sources)\b|^this (information|info|data|the \w+) comes from\b|\byou can find more (details|info|information)\b|\b(check|visit) (the )?(official|their) (website|site)\b/i;
 
 function dropMetaSentences(line: string): string {
-  if (/^\s*([-*•]|\d+[.)]|#|\|)/.test(line) || !line.trim()) return line;
+  // A bullet needs a space after the marker: "**Bold** text" is not a list
+  // item (and a narration line in bold must still be cleaned).
+  if (/^\s*(?:([-*•]|\d+[.)])\s+|#|\|)/.test(line) || !line.trim()) return line;
   const sentences = line.match(/[^.!?]+[.!?]+\s*|[^.!?]+$/g) ?? [line];
   // A meta-flavoured sentence that carries a value ("The search results show
   // 32 °C") is an answer, not scaffolding — but a bare year is not.

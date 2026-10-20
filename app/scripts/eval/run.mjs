@@ -127,7 +127,9 @@ async function groundingFor(c, grounding) {
     contextBlock: g.contextBlock,
   };
   fs.mkdirSync(FIXTURES, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(fixture, null, 2));
+  // Trailing newline: the fixtures are tracked, and prettier's JSON check
+  // expects one (CI gate).
+  fs.writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
   return fixture;
 }
 
@@ -295,6 +297,11 @@ async function main() {
         `${(g.score * 100).toFixed(0).padStart(4)}%  ${c.id.padEnd(22)} ${String(out.ms).padStart(6)}ms${memInfo}  ${bad.length ? 'FAIL: ' + bad.join(', ') : 'ok'}`
       );
     }
+  }
+
+  if (rows.length === 0) {
+    console.error('No cases matched — nothing to report.');
+    process.exit(2);
   }
 
   const overall = rows.reduce((n, r) => n + r.score, 0) / rows.length;

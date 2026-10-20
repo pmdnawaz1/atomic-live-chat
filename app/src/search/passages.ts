@@ -70,13 +70,47 @@ export function consensusTerms(titles: string[], minCount = 2): string[] {
 const BOILERPLATE =
   /©|all rights reserved|cookie|subscribe|sign (in|up)|newsletter|share (on|this)|copy link|privacy policy|terms of (use|service)|advertis(ement|ing)|^photograph:/i;
 
+/**
+ * News prose: a press release about a conference is not the answer to
+ * "what is the weather today", even when it is on a weather site. Lines that
+ * carry a value survive this filter.
+ */
+const NEWS_NOISE_RE =
+  /\b(press release|press conference|attended|inaugurat\w*|webinar|announced|unveiled|ceremony|felicitat\w*|keynote|annual general|was visited|on the occasion)\b/i;
+
 /** Units, temperatures, money, counts and scores: the shape of an actual fact. */
 const EVIDENCE_RE =
   /[°℃℉]|\b\d+(?:[.,]\d+)?\s*(?:%|mm|cm|km\/h|mph|m\/s|hpa|kpa|hours?|minutes?)\b|\b\d[\d,.]*\s*(?:million|billion|thousand)\b|(?:[$€£₹]\s?\d|\b\d[\d,.]*\s*(?:usd|inr|eur|gbp|rupees?|dollars?)\b)|\b\d{1,3}\s*[-–:]\s*\d{1,3}\b|\b(?:feels like|humidity|wind speed|rain chance|precip\w*)\b/i;
 
 /** A line that is data, not a sentence: keep it even when it is short. */
 function isDataLine(line: string): boolean {
-  return EVIDENCE_RE.test(line) || (/\|.*\d/.test(line) && line.length < 200);
+  return EVIDENCE_RE.test(line) || (/\|\s*\d/.test(line) && line.length < 200);
+}
+
+/**
+ * A value in the text: a temperature, a percentage, a price, a measurement.
+ * Used to cut a fact out of a page line that is mostly navigation.
+ */
+const DATA_VALUE_RE =
+  /-?\d+(?:[.,]\d+)?\s*(?:°\s*[CF]?|\s*%|\s*(?:mm|km\/h|mph|hpa|kpa)\b)|(?:[$€£₹]\s?\d)/g;
+
+/**
+ * Short windows around each value in a long data line ("27 °C 30° 27° to
+ * 31° …"). Weather and price pages put the numbers in one long strip
+ * surrounded by navigation; without this the value never reaches the model.
+ */
+export function dataFragments(line: string, max = 3): string[] {
+  const out: string[] = [];
+  const re = new RegExp(DATA_VALUE_RE.source, 'g');
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(line)) !== null) {
+    const start = Math.max(0, m.index - 60);
+    const end = Math.min(line.length, m.index + m[0].length + 60);
+    const fragment = line.slice(start, end).replace(/\s+/g, ' ').trim();
+    if (fragment.length >= 12) out.push(fragment);
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 /** True when a text carries any concrete value (used to keep snippets honest). */
@@ -233,6 +267,57 @@ function textWordCounts(text: string): Map<string, number> {
   return counts;
 }
 
+/**
+ * How many typos a term may carry and still count as a hit: 1 for 5+ letters,
+ * 2 for 8+. Short words are left exact — "hi" must not match "he".
+ */
+export function typoTolerance(term: string): number {
+  if (term.length >= 8) return 2;
+  if (term.length >= 5) return 1;
+  return 0;
+}
+
+/** Edit distance, abandoned as soon as it exceeds `cap`. */
+function editDistance(a: string, b: string, cap: number): number {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > cap) return cap + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + cost);
+      row[j] = value;
+      if (value < best) best = value;
+    }
+    if (best > cap) return cap + 1;
+    prev = row;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * Does `word` look like a typo of `term`? Used so a search engine's spell
+ * correction ("wather" → "weather") still counts as a match: without this
+ * the relevance gate throws away the very results that fixed the typo.
+ */
+export function isTypoOf(word: string, term: string): boolean {
+  const tolerance = typoTolerance(term);
+  if (tolerance === 0) return false;
+  if (Math.abs(word.length - term.length) > tolerance) return false;
+  return editDistance(word, term, tolerance) <= tolerance;
+}
+
+/** True when any word of `words` is a typo of `term`. */
+function hasTypoHit(words: Map<string, number>, term: string): boolean {
+  if (typoTolerance(term) === 0) return false;
+  for (const word of words.keys()) {
+    if (isTypoOf(word, stemTerm(term))) return true;
+  }
+  return false;
+}
+
 function scoreChunk(chunk: string, terms: string[]): number {
   if (terms.length === 0) return 0;
   // Whole-word matching: a substring indexOf let "stock" match "livestock"
@@ -242,9 +327,17 @@ function scoreChunk(chunk: string, terms: string[]): number {
   let total = 0;
   for (const rawTerm of terms) {
     const hits = words.get(stemTerm(rawTerm)) ?? 0;
-    if (hits === 0) continue;
-    distinct += 1;
-    total += hits;
+    if (hits > 0) {
+      distinct += 1;
+      total += hits;
+      continue;
+    }
+    // A misspelt term still matches the engine's corrected spelling
+    // ("wather" in the question, "weather" on the page) — at half weight.
+    if (hasTypoHit(words, rawTerm)) {
+      distinct += 0.5;
+      total += 0.5;
+    }
   }
   if (distinct === 0) return 0;
   // Coverage of distinct query terms matters most; repeats and concrete
@@ -279,10 +372,17 @@ export function extractEvidenceLines(
 
   text.split(/\n+/).forEach((line, index) => {
     if (line.length < 12) return;
-    for (const raw of splitSentences(line)) {
+    const candidates = splitSentences(line);
+    // A long data line (a weather strip with every metric) has no sentence
+    // boundaries: cut the values out of it instead.
+    if (candidates.length === 1 && candidates[0]!.length > 260) {
+      candidates.push(...dataFragments(line));
+    }
+    for (const raw of candidates) {
       const sentence = raw.replace(/\s+/g, ' ').trim();
       if (sentence.length < 12 || sentence.length > 260) continue;
       if (BOILERPLATE.test(sentence) && !isDataLine(sentence)) continue;
+      if (NEWS_NOISE_RE.test(sentence) && !isDataLine(sentence)) continue;
       const words = textWordCounts(sentence);
       if (required.length > 0 && !required.some((t) => words.get(stemTerm(t)))) continue;
       let hits = 0;
@@ -372,6 +472,10 @@ export function selectRelevantPassages(text: string, query: string, budgetChars:
  * Share of the query's content words that show up in the results' titles and
  * snippets (0–1). Catches result sets for the wrong query — DuckDuckGo, when
  * half rate-limited, answers 200 with results for a fragment of the query.
+ *
+ * A misspelt term also counts when the results carry the engine's
+ * correction ("wather" → "weather"): rejecting those would throw away the
+ * results that fixed the typo in the first place.
  */
 export function resultRelevance(
   query: string,
@@ -384,6 +488,6 @@ export function resultRelevance(
     .map((r) => `${r.title} ${r.snippet}`)
     .join(' ');
   const words = textWordCounts(text);
-  const hits = terms.filter((t) => (words.get(stemTerm(t)) ?? 0) > 0);
+  const hits = terms.filter((t) => (words.get(stemTerm(t)) ?? 0) > 0 || hasTypoHit(words, t));
   return hits.length / terms.length;
 }

@@ -118,7 +118,12 @@ describe('endsComplete', () => {
   it('accepts finished sentences and rejects cut-offs', () => {
     expect(endsComplete('All done.')).toBe(true);
     expect(endsComplete('All done [1]')).toBe(true);
-    expect(endsComplete('and then it')).toBe(false);
+    expect(endsComplete('Let me know if you want more details!')).toBe(true);
+    expect(
+      endsComplete(
+        'The current temperature in Hyderabad is 32 degrees and the forecast for the rest of the week looks'
+      )
+    ).toBe(false);
     expect(endsComplete('')).toBe(false);
   });
 });

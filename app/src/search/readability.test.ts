@@ -1,5 +1,25 @@
 import { afterEach, describe, expect, it } from '@jest/globals';
-import { fetchPageText, stripInvisible } from './readability';
+import { decodePageBytes, fetchPageText, stripInvisible } from './readability';
+
+describe('decodePageBytes', () => {
+  it('decodes windows-1252 pages so the degree sign survives', () => {
+    // "Today 27 °C" in windows-1252: the degree sign is a single 0xB0 byte,
+    // which is invalid UTF-8 — read as UTF-8 it becomes "�".
+    const bytes = new Uint8Array([
+      ...Array.from('Today 27 ', (c) => c.charCodeAt(0)),
+      0xb0,
+      ...Array.from('C', (c) => c.charCodeAt(0)),
+    ]);
+    const out = decodePageBytes(bytes);
+    expect(out).toContain('27 °C');
+    expect(out).not.toContain('�');
+  });
+
+  it('keeps UTF-8 pages intact', () => {
+    const html = '<html><body><p>Hyderabad 32 °C — sunny</p></body></html>';
+    expect(decodePageBytes(new TextEncoder().encode(html))).toContain('32 °C');
+  });
+});
 
 describe('stripInvisible', () => {
   it('removes soft hyphens, letter marks and variation selectors', () => {

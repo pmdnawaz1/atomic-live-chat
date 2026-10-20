@@ -93,9 +93,15 @@ describe('list articles', () => {
     ];
     const extra = consensusTerms(titles);
     expect(extra).toEqual(expect.arrayContaining(['best', 'movies', '2026']));
-    expect(rankChunks(LIST, 'whats fabous movue', [])).toHaveLength(0);
+    // A one-letter typo is tolerated, so the passage is found even without
+    // the consensus terms.
+    expect(rankChunks(LIST, 'whats fabous movue', []).length).toBeGreaterThan(0);
     const ranked = rankChunks(LIST, 'whats fabous movue', extra);
     expect(ranked[0]?.chunk).toMatch(/Kokuho/);
+  });
+
+  it('still finds nothing for a query about something else entirely', () => {
+    expect(rankChunks(LIST, 'zzz qqq', []).length).toBe(0);
   });
 
   it('treats chat filler as stopwords', () => {
@@ -207,6 +213,24 @@ describe('evidence lines', () => {
   it('recognises values for snippet gating', () => {
     expect(hasEvidence('A high of 32 °C.')).toBe(true);
     expect(hasEvidence('Offers a weather map and hourly radar.')).toBe(false);
+  });
+});
+
+describe('typo tolerance', () => {
+  it("accepts the engine's spelling correction instead of rejecting it", () => {
+    const weather = [{ title: 'Hyderabad Weather Today', snippet: "Today's weather in Hyderabad" }];
+    // The engine corrected "wather" to "weather": the results are right.
+    expect(resultRelevance('whats the wather like today', weather)).toBeGreaterThan(0.5);
+  });
+
+  it('still rejects results for a different topic', () => {
+    const whatsapp = [{ title: 'WhatsApp Web', snippet: 'Use WhatsApp on your browser and phone' }];
+    expect(resultRelevance('whats the wather like today', whatsapp)).toBeLessThan(0.6);
+  });
+
+  it('counts a corrected word when ranking passages', () => {
+    const page = 'Today Hyderabad is set to face a hot day, with temperatures spiking to 32 °C.';
+    expect(rankChunks(page, 'wather in hyderabad today', []).length).toBeGreaterThan(0);
   });
 });
 
