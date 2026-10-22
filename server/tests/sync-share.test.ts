@@ -255,6 +255,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
       ]);
 
       // Delete wins once it is the newest write.
+      const delIso = new Date().toISOString();
       const del = await app.inject({
         method: "PUT",
         url: "/v1/sync/threads",
@@ -264,14 +265,14 @@ describe("sync: threads LWW convergence and tombstones", () => {
             {
               id: "t1",
               payload: { title: "v1", messages: [] },
-              updatedAt: "2026-09-20T11:00:00.000Z",
-              deletedAt: "2026-09-20T11:00:00.000Z",
+              updatedAt: delIso,
+              deletedAt: delIso,
             },
           ],
         },
       });
       expect((del.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T11:00:00.000Z", applied: true },
+        { id: "t1", updatedAt: delIso, applied: true },
       ]);
 
       // A resurrect attempt with an older timestamp stays lost.
@@ -291,7 +292,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
         },
       });
       expect((resurrect.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T11:00:00.000Z", applied: false },
+        { id: "t1", updatedAt: delIso, applied: false },
       ]);
 
       const pull = await app.inject({
@@ -306,7 +307,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
       ).threads;
       expect(threads).toHaveLength(1);
       expect(threads[0]?.id).toBe("t1");
-      expect(threads[0]?.deletedAt).toBe("2026-09-20T11:00:00.000Z");
+      expect(threads[0]?.deletedAt).toBe(delIso);
     });
   });
 
