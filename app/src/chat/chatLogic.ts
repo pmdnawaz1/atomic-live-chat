@@ -328,3 +328,11 @@ export function buildTurnTrace(input: TurnTraceInput): TurnTrace {
     error: null,
   };
 }
+
+/** Turn a wait since a turn began into "12s" / "1m 5s". */
+export function formatWaitDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+}

@@ -1192,6 +1192,7 @@ export default function AssistantSession({
                 <TypingIndicator
                   label={waitingForFirstToken ? status?.label : `Loading ${modelLabel}…`}
                   icon={waitingForFirstToken ? status?.icon : undefined}
+                  showElapsed
                 />
               ) : null
             }

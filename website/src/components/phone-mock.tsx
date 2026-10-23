@@ -1,4 +1,9 @@
+"use client";
+
 import { ArrowUp, Globe, Menu, SquarePen } from "lucide-react";
+
+import { Mascot } from "./mascot";
+import { WorkingLine } from "./working-line";
 
 /** The app's chat screen, drawn in HTML so it never goes stale like a screenshot. */
 export function PhoneMock() {
@@ -11,9 +16,12 @@ export function PhoneMock() {
       <div className="flex h-full flex-col overflow-hidden rounded-[34px] bg-[#212121] text-[13px] leading-relaxed text-[#ececec]">
         <div className="flex items-center justify-between px-4 pt-5 pb-2">
           <Menu className="size-4 text-[#b4b4b4]" aria-hidden />
-          <div className="text-center">
-            <div className="font-semibold">General Assistant</div>
-            <div className="text-[11px] text-[#8f8f8f]">LFM2.5 1.2B</div>
+          <div className="flex items-center gap-1.5 text-center">
+            <Mascot className="size-5" />
+            <div>
+              <div className="font-semibold">General Assistant</div>
+              <div className="text-[11px] text-[#8f8f8f]">LFM2.5 1.2B</div>
+            </div>
           </div>
           <SquarePen className="size-4 text-[#b4b4b4]" aria-hidden />
         </div>
@@ -23,7 +31,7 @@ export function PhoneMock() {
             how tall is the eiffel tower?
           </div>
           <div className="flex items-center gap-1.5 text-xs text-[#b4b4b4]">
-            <Globe className="size-3.5" aria-hidden /> Searched the web
+            <WorkingLine />
           </div>
           <div>
             <p className="mb-2">

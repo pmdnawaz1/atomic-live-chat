@@ -16,6 +16,7 @@ import {
   failedTurnTraceId,
   fitAttachmentToBudget,
   formatSearchError,
+  formatWaitDuration,
   groundingBudgetChars,
   hasUnsavedCanvasEdits,
   hostOf,
@@ -406,5 +407,18 @@ describe('buildRankedPageBlock', () => {
     );
     expect(block.block).toContain('330 metres');
     expect(block.block).not.toContain('Welcome to our website');
+  });
+});
+
+describe('formatWaitDuration', () => {
+  it('shows seconds for waits under a minute', () => {
+    expect(formatWaitDuration(0)).toEqual('0s');
+    expect(formatWaitDuration(12345)).toEqual('12s');
+    expect(formatWaitDuration(59999)).toEqual('59s');
+  });
+  it('shows minutes and seconds from a minute up', () => {
+    expect(formatWaitDuration(60000)).toEqual('1m 0s');
+    expect(formatWaitDuration(61234)).toEqual('1m 1s');
+    expect(formatWaitDuration(3661234)).toEqual('61m 1s');
   });
 });
