@@ -16,6 +16,7 @@ import { isTimeSensitive } from './caches';
 import { ExtractedFact, learnFacts } from './facts';
 import { estimateTokens } from './tokens';
 import { searchKey } from './hash';
+import { probe } from '../logging/probes';
 
 // ---- Steps 1–4: load state, rewrite + classify, retrieve, plan ----
 
@@ -297,5 +298,6 @@ export async function writeBackTurn(opts: {
     // Caps can wait for the next turn.
   }
 
+  probe('memory.writeback', true, `${learned.length} facts${rolledSummary ? ', rolled' : ''}`);
   return { userMsgId, learned, rolledSummary };
 }

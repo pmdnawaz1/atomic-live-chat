@@ -1,4 +1,5 @@
 import { fetchWithTimeout } from './fetchWithTimeout';
+import { probe, probeFail } from '../logging/probes';
 
 /**
  * Lightweight "reader mode" extraction: turns a raw HTML page into plain text
@@ -189,6 +190,17 @@ export function decodePageBytes(bytes: Uint8Array, headerCharset: string | null 
 
 /** Fetches a page directly from the device and extracts readable text from it. */
 export async function fetchPageText(url: string, maxChars = 4000): Promise<string> {
+  try {
+    const text = await fetchPageTextInner(url, maxChars);
+    probe('search.page-read', true);
+    return text;
+  } catch (e) {
+    probeFail('search.page-read', e);
+    throw e;
+  }
+}
+
+async function fetchPageTextInner(url: string, maxChars: number): Promise<string> {
   const response = await fetchWithTimeout(
     url,
     {

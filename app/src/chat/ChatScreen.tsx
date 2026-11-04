@@ -16,6 +16,7 @@ import { useOffline } from '../network/useOffline';
 import { exportThread } from '../export/exportThread';
 import { exportFailureMessage } from './chatLogic';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { Icon, IconButton } from '../ui/Icon';
 import { useSessionStore } from '../sync/sessionStore';
 import {
@@ -89,6 +90,7 @@ export default function ChatScreen() {
   // Reuse an untouched empty chat instead of piling up blank threads.
   const startNewChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    probe('chat.new-chat');
     if (thread && Object.keys(thread.nodes).length === 0) return;
     createThread(activePersonaId, activeModelId);
   };
@@ -148,12 +150,16 @@ export default function ChatScreen() {
           name="reorder-two-outline"
           size={26}
           label="Open sidebar"
-          onPress={() => setHistoryOpen(true)}
+          onPress={() => {
+            probe('chat.history-open');
+            setHistoryOpen(true);
+          }}
         />
         <Pressable
           style={({ pressed }) => [styles.headerTitles, pressed && { opacity: 0.6 }]}
           onPress={() => {
             Haptics.selectionAsync();
+            probe('chat.thread-settings');
             setSettingsOpen(true);
           }}
           accessibilityRole="button"
@@ -214,6 +220,7 @@ export default function ChatScreen() {
         visible={historyOpen}
         onClose={() => setHistoryOpen(false)}
         onSelectThread={(id) => {
+          probe('chat.thread-switch');
           setActiveThread(id);
           setHistoryOpen(false);
         }}
@@ -240,6 +247,7 @@ export default function ChatScreen() {
         compacting={compacting}
         onClose={() => setSettingsOpen(false)}
         onCompact={() => {
+          probe('chat.compact');
           setCompacting(true);
           setCompactNonce((n) => n + 1);
         }}

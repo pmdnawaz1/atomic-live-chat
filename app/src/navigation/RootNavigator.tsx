@@ -1,6 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { DarkTheme, DefaultTheme, NavigationContainer } from '@react-navigation/native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+  type NavigationContainerRef,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import ChatScreen from '../chat/ChatScreen';
 import BrowserScreen from '../browser/BrowserScreen';
@@ -13,6 +18,7 @@ import { useTheme } from '../theme';
 import { linking, resolveInitialRoute } from './linking';
 import { isDevToolsEnabled } from '../dev';
 import QualityLabScreen from '../dev/quality/QualityLabScreen';
+import { probe, type ProbeId } from '../logging/probes';
 
 /**
  * ChatGPT-style shell: the chat is the home screen and everything else
@@ -39,10 +45,21 @@ export type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
+const ROUTE_PROBES: Record<string, ProbeId> = {
+  Chat: 'nav.chat',
+  Models: 'nav.models',
+  Browser: 'nav.browser',
+  Settings: 'nav.settings',
+  Memory: 'nav.memory',
+  QualityLab: 'nav.quality-lab',
+};
+
 export default function RootNavigator() {
   const theme = useTheme();
   const hasOnboarded = useSettingsStore((s) => s.hasOnboarded);
   const [hasHydrated, setHasHydrated] = useState(() => useSettingsStore.persist.hasHydrated());
+  const navRef = useRef<NavigationContainerRef<RootStackParamList>>(null);
+  const lastRouteRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (hasHydrated) return;
@@ -62,6 +79,14 @@ export default function RootNavigator() {
     },
   };
 
+  const fireRouteProbe = () => {
+    const name = navRef.current?.getCurrentRoute()?.name;
+    if (!name || name === lastRouteRef.current) return;
+    lastRouteRef.current = name;
+    const id = ROUTE_PROBES[name];
+    if (id) probe(id);
+  };
+
   const route = resolveInitialRoute(hasHydrated, hasOnboarded);
   if (route === 'loading') {
     // Persist still reading MMKV: hold a blank themed frame rather than
@@ -70,7 +95,13 @@ export default function RootNavigator() {
   }
 
   return (
-    <NavigationContainer theme={navTheme} linking={linking}>
+    <NavigationContainer
+      ref={navRef}
+      theme={navTheme}
+      linking={linking}
+      onReady={fireRouteProbe}
+      onStateChange={fireRouteProbe}
+    >
       {route === 'app' ? (
         <Stack.Navigator
           screenOptions={{

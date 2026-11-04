@@ -27,6 +27,7 @@ import { Icon, IconButton, type IconName } from '../ui/Icon';
 import { Sheet, ListGroup, ListRow } from '../ui/Sheet';
 import { ChatThread } from '../types';
 import { deleteThreadAlertButtons, threadMatchesQuery } from './chatLogic';
+import { probe } from '../logging/probes';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -343,6 +344,7 @@ export default function ChatHistoryPanel({
                   `"${t.title}" will be permanently deleted.`,
                   deleteThreadAlertButtons(() => {
                     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+                    probe('chat.thread-delete');
                     deleteThread(t.id);
                   })
                 );

@@ -142,7 +142,7 @@ Counts verified 2026-11-04. Test counts are `it(`/`test(` matches.
 | `dev/quality/` | On-device Quality Lab (debug) | `answerChecks.ts`, `report.ts`, `QualityLabScreen.tsx` |
 | `export/` | Thread/message → .md/.pdf via share sheet | `exportThread.ts` |
 | `llm/` | ExecuTorch + llama.rn engines, classify, sanitize | `useAssistant.ts`, `sharedEngine.ts`, `llamaEngine.ts` |
-| `logging/` | Per-turn trace log | `traceLogger.ts`, `useTurnTraces.ts` |
+| `logging/` | Per-turn traces + feature probes (coverage report) | `traceLogger.ts`, `probes.ts` |
 | `memory/` | Pipeline, SQLite store, recall, graph, Memory screen | `pipeline.ts`, `store.ts`, `context.ts`, `graph.ts` |
 | `models/` | Catalog, picker, storage meter, GGUF registration | `catalog.ts`, `ModelsScreen.tsx`, `storage.ts` |
 | `navigation/` | Native-stack shell, onboarding gate, deep links (sidebar UI is `chat/ChatHistoryPanel.tsx`) | `RootNavigator.tsx`, `linking.ts` |

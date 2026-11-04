@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import type { SeedMessage } from './useAssistant';
 import { CLASSIFY_MAX_NEW_TOKENS, CLASSIFY_SYSTEM_PROMPT, parseClassifyIntent } from './classify';
 import type { IntentKind } from '../memory/rewrite';
+import { probe, probeFail } from '../logging/probes';
 
 /**
  * Fallback inference engine for GGUF models outside the ExecuTorch catalog
@@ -280,9 +281,13 @@ export function useLlamaAssistant(
         }
         ctxRef.current = ctx;
         historyRef.current = seed;
+        probe('llm.gguf-ready');
         setReadyUri(modelUri);
       } catch (e) {
-        if (!cancelled) setFailure({ uri: modelUri, error: e as Error });
+        if (!cancelled) {
+          probeFail('llm.gguf-error', e);
+          setFailure({ uri: modelUri, error: e as Error });
+        }
       }
     })();
     return () => {

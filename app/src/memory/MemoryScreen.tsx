@@ -6,6 +6,7 @@ import ScreenHeader from '../ui/ScreenHeader';
 import { ListGroup, ListRow } from '../ui/Sheet';
 import { IconButton } from '../ui/Icon';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { useMemoryStore } from '../store/memoryStore';
 import { getMemoryDb } from './singleton';
 import { GraphStats, MemoryStats } from './store';
@@ -42,6 +43,7 @@ export default function MemoryScreen() {
   const saveFact = (key: string, value: string) => {
     if (!db || !key.trim() || !value.trim()) return;
     db.upsertFact(key.trim().toLowerCase(), value.trim());
+    probe('memory.fact-save', true, key.trim().slice(0, 60));
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     refresh();
   };
@@ -53,6 +55,7 @@ export default function MemoryScreen() {
         text: 'Forget',
         style: 'destructive',
         onPress: () => {
+          probe('memory.fact-delete', true, key.slice(0, 60));
           db?.deleteFact(key);
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           refresh();

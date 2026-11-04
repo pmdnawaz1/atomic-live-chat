@@ -1,4 +1,5 @@
 import { Alert, Linking } from 'react-native';
+import { probe, probeFail } from '../logging/probes';
 import * as Notifications from 'expo-notifications';
 
 let handlerInstalled = false;
@@ -54,13 +55,18 @@ export type NotifyOutcome = 'scheduled' | 'denied' | 'unavailable';
 export async function notifyNow(title: string, body: string): Promise<NotifyOutcome> {
   try {
     ensureHandler();
-    if (!(await ensurePermission())) return 'denied';
+    if (!(await ensurePermission())) {
+      probe('notify.sent', false, 'denied');
+      return 'denied';
+    }
     await Notifications.scheduleNotificationAsync({
       content: { title, body },
       trigger: null,
     } as never);
+    probe('notify.sent', true, title.slice(0, 60));
     return 'scheduled';
-  } catch {
+  } catch (e) {
+    probeFail('notify.sent', e);
     return 'unavailable';
   }
 }

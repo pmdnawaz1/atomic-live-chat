@@ -1,5 +1,6 @@
 import { Alert } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { probe } from '../logging/probes';
 import { ChatThread, MessageNode } from '../types';
 import { getPath } from '../store/messageTree';
 import { PERSONAS } from '../personas';
@@ -121,6 +122,7 @@ export async function shareMessageFile(node: MessageNode): Promise<void> {
   const markdown = messageToMarkdown(node);
   if (!FS?.cacheDirectory || !FS?.writeAsStringAsync || !Sharing?.shareAsync) {
     await Clipboard.setStringAsync(markdown);
+    probe('export.message', false, 'no-share-apis');
     Alert.alert('Export', 'File sharing is unavailable — message copied instead.');
     return;
   }
@@ -128,8 +130,10 @@ export async function shareMessageFile(node: MessageNode): Promise<void> {
     const uri = `${FS.cacheDirectory}message-${node.id}.md`;
     await FS.writeAsStringAsync(uri, markdown);
     await Sharing.shareAsync(uri);
+    probe('export.message');
   } catch {
     await Clipboard.setStringAsync(markdown);
+    probe('export.message', false, 'share-failed');
     Alert.alert('Export', 'Export failed — message copied instead.');
   }
 }
@@ -172,6 +176,7 @@ export async function shareTextAsFile(
 /** Thread export entry point for UI: shares a file, or tells the user what happened. */
 export async function exportThread(thread: ChatThread, format: 'md' | 'pdf'): Promise<void> {
   const outcome = await shareThreadFile(thread, format);
+  probe('export.thread', outcome === 'shared', `${format}:${outcome}`);
   if (outcome === 'copied') {
     Alert.alert('Export', 'File sharing is unavailable — chat copied as Markdown instead.');
   } else if (outcome === 'unavailable') {

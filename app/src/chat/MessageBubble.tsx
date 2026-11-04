@@ -16,6 +16,7 @@ import { useTheme, Theme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
 import { cleanAssistantReply } from '../llm/sanitize';
 import { sameCallbackPresence, shouldOfferReader } from './chatLogic';
+import { probe } from '../logging/probes';
 
 /** ChatGPT-style pulsing dot shown at the end of a reply while it streams. */
 function StreamingDot({ color }: { color: string }) {
@@ -228,6 +229,7 @@ function MessageBubble({
 
   const copy = async () => {
     await Clipboard.setStringAsync(content);
+    probe('chat.copy');
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);

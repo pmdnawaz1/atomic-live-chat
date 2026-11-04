@@ -5,6 +5,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { useSettingsStore } from '../store/settingsStore';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { Icon, type IconName } from '../ui/Icon';
 
 const POINTS: { icon: IconName; title: string; body: string }[] = [
@@ -29,6 +30,10 @@ const POINTS: { icon: IconName; title: string; body: string }[] = [
 export default function OnboardingScreen() {
   const theme = useTheme();
   const setOnboarded = useSettingsStore((s) => s.setOnboarded);
+
+  React.useEffect(() => {
+    probe('nav.onboarding');
+  }, []);
 
   return (
     <SafeAreaView
@@ -65,6 +70,7 @@ export default function OnboardingScreen() {
         ]}
         onPress={() => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          probe('onboarding.complete');
           setOnboarded(true);
         }}
         accessibilityRole="button"

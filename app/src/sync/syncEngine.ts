@@ -36,6 +36,7 @@ import {
   saveTokens,
 } from './tokenStore';
 import { useSessionStore } from './sessionStore';
+import { probe, probeFail } from '../logging/probes';
 import {
   buildMemoryRows,
   buildSettingsPayload,
@@ -648,9 +649,18 @@ function stopSyncEngine(): void {
 export function syncNow(): Promise<string> {
   if (inFlight) return inFlight;
   setStatus({ status: 'syncing' });
-  inFlight = flush().finally(() => {
-    inFlight = null;
-  });
+  inFlight = flush()
+    .then((v) => {
+      probe('sync.now');
+      return v;
+    })
+    .catch((e: unknown) => {
+      probeFail('sync.now', e);
+      throw e;
+    })
+    .finally(() => {
+      inFlight = null;
+    });
   return inFlight;
 }
 
@@ -681,42 +691,60 @@ function markAllDirty(): void {
 
 export async function registerWithPassword(email: string, password: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  const res = await apiRegister(baseUrl, email.trim().toLowerCase(), password);
-  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
-  useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
-  // Everything local is newer-or-equal: mark for push so the second device
-  // receives the full state on its first pull.
-  markAllDirty();
-  setStatus({ status: 'idle', lastError: null });
-  startSyncEngine();
-  void syncNow();
+  try {
+    const res = await apiRegister(baseUrl, email.trim().toLowerCase(), password);
+    await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+    useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
+    // Everything local is newer-or-equal: mark for push so the second device
+    // receives the full state on its first pull.
+    markAllDirty();
+    setStatus({ status: 'idle', lastError: null });
+    startSyncEngine();
+    void syncNow();
+    probe('auth.register');
+  } catch (e) {
+    probeFail('auth.register', e);
+    throw e;
+  }
 }
 
 export async function loginWithPassword(email: string, password: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  const res = await apiLogin(baseUrl, email.trim().toLowerCase(), password);
-  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
-  useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
-  markAllDirty();
-  setStatus({ status: 'idle', lastError: null });
-  startSyncEngine();
-  // Flush pushes our rows first (server LWW drops the stale ones) and pulls
-  // after; a lost push triggers a full-pull reconcile inside flush.
-  await syncNow();
+  try {
+    const res = await apiLogin(baseUrl, email.trim().toLowerCase(), password);
+    await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+    useSessionStore.getState().signIn({ userId: res.user.id, email: res.user.email });
+    markAllDirty();
+    setStatus({ status: 'idle', lastError: null });
+    startSyncEngine();
+    // Flush pushes our rows first (server LWW drops the stale ones) and pulls
+    // after; a lost push triggers a full-pull reconcile inside flush.
+    await syncNow();
+    probe('auth.login');
+  } catch (e) {
+    probeFail('auth.login', e);
+    throw e;
+  }
 }
 
 export async function logoutEverywhere(): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  const tokens = await loadTokens();
-  if (tokens) {
-    try {
-      await apiLogout(baseUrl, tokens.refreshToken);
-    } catch {
-      // Best effort: local sign-out still proceeds so a dead server
-      // cannot trap the user in a signed-in state.
+  try {
+    const tokens = await loadTokens();
+    if (tokens) {
+      try {
+        await apiLogout(baseUrl, tokens.refreshToken);
+      } catch {
+        // Best effort: local sign-out still proceeds so a dead server
+        // cannot trap the user in a signed-in state.
+      }
     }
+    await signOutLocally();
+    probe('auth.logout');
+  } catch (e) {
+    probeFail('auth.logout', e);
+    throw e;
   }
-  await signOutLocally();
 }
 
 /**
@@ -725,9 +753,15 @@ export async function logoutEverywhere(): Promise<void> {
  */
 export async function deleteAccountEverywhere(): Promise<string> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  const purgedAt = await withAuth((accessToken) => apiDeleteAccount(baseUrl, accessToken));
-  await signOutLocally();
-  return purgedAt;
+  try {
+    const purgedAt = await withAuth((accessToken) => apiDeleteAccount(baseUrl, accessToken));
+    await signOutLocally();
+    probe('account.delete');
+    return purgedAt;
+  } catch (e) {
+    probeFail('account.delete', e);
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -736,7 +770,14 @@ export async function deleteAccountEverywhere(): Promise<string> {
 
 export async function shareThreadLink(threadId: string): Promise<{ token: string; url: string }> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  return withAuth((accessToken) => apiCreateShare(baseUrl, accessToken, threadId));
+  try {
+    const res = await withAuth((accessToken) => apiCreateShare(baseUrl, accessToken, threadId));
+    probe('sync.share-create');
+    return res;
+  } catch (e) {
+    probeFail('sync.share-create', e);
+    throw e;
+  }
 }
 
 /**
@@ -752,7 +793,13 @@ export async function shareThreadAfterSync(
 
 export async function revokeShareLink(token: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  await withAuth((accessToken) => apiRevokeShare(baseUrl, accessToken, token));
+  try {
+    await withAuth((accessToken) => apiRevokeShare(baseUrl, accessToken, token));
+    probe('sync.share-revoke');
+  } catch (e) {
+    probeFail('sync.share-revoke', e);
+    throw e;
+  }
 }
 
 export async function listShareLinks(): Promise<ShareListItem[]> {
@@ -765,14 +812,21 @@ export async function listShareLinks(): Promise<ShareListItem[]> {
  * a fresh local id so it syncs as its own row on this account.
  */
 export async function importFromLink(input: string): Promise<string> {
-  const token = extractShareToken(input);
-  if (!token)
-    throw new Error('That does not look like a share link. Paste the full link or token.');
-  const baseUrl = extractShareBaseUrl(input, useSessionStore.getState().baseUrl);
-  const resolved = await apiResolveShare(baseUrl, token);
-  const parsed = parseThreadPayload(resolved.thread);
-  if (!parsed) throw new Error('This share link has no readable chat content.');
-  return useChatStore.getState().importThread(parsed);
+  try {
+    const token = extractShareToken(input);
+    if (!token)
+      throw new Error('That does not look like a share link. Paste the full link or token.');
+    const baseUrl = extractShareBaseUrl(input, useSessionStore.getState().baseUrl);
+    const resolved = await apiResolveShare(baseUrl, token);
+    const parsed = parseThreadPayload(resolved.thread);
+    if (!parsed) throw new Error('This share link has no readable chat content.');
+    const id = useChatStore.getState().importThread(parsed);
+    probe('sync.share-import');
+    return id;
+  } catch (e) {
+    probeFail('sync.share-import', e);
+    throw e;
+  }
 }
 
 /**
@@ -781,8 +835,14 @@ export async function importFromLink(input: string): Promise<string> {
  */
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   const baseUrl = useSessionStore.getState().baseUrl;
-  const res = await withAuth((accessToken) =>
-    apiChangePassword(baseUrl, accessToken, currentPassword, newPassword)
-  );
-  await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+  try {
+    const res = await withAuth((accessToken) =>
+      apiChangePassword(baseUrl, accessToken, currentPassword, newPassword)
+    );
+    await saveTokens({ accessToken: res.accessToken, refreshToken: res.refreshToken });
+    probe('auth.password-change');
+  } catch (e) {
+    probeFail('auth.password-change', e);
+    throw e;
+  }
 }

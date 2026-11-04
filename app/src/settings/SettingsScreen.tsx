@@ -36,6 +36,7 @@ import {
   PRIVACY_POLICY_URL,
 } from '../config';
 import { clearTurnTraces } from '../logging/traceLogger';
+import { probe, probeFail } from '../logging/probes';
 import { useTurnTraces } from '../logging/useTurnTraces';
 import { isDevToolsEnabled } from '../dev';
 import {
@@ -239,12 +240,14 @@ export default function SettingsScreen() {
     setBackupBusy('export');
     try {
       const { result, chats } = await exportEverything();
+      probe('backup.export', true, `${chats} chats`);
       const alert = backupResultAlert(result, chats);
       if (alert) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         Alert.alert(alert.title, alert.body);
       }
     } catch (e) {
+      probeFail('backup.export', e);
       Alert.alert('Backup failed', (e as Error).message);
     } finally {
       setBackupBusy(null);
@@ -266,6 +269,7 @@ export default function SettingsScreen() {
             text: 'Load',
             onPress: () => {
               const r = applyBackup(parsed);
+              probe('backup.import', true, `${r.added} added/${r.updated} updated`);
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               const parts = [
                 `${r.added} added`,
@@ -280,6 +284,7 @@ export default function SettingsScreen() {
         ]
       );
     } catch (e) {
+      probeFail('backup.import', e);
       Alert.alert(
         "Couldn't load backup",
         e instanceof BackupError ? e.message : (e as Error).message
@@ -299,6 +304,7 @@ export default function SettingsScreen() {
           text: 'Delete all',
           style: 'destructive',
           onPress: () => {
+            probe('chat.delete-all');
             deleteAllThreads();
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           },
@@ -343,6 +349,7 @@ export default function SettingsScreen() {
     if (!keyDraft.trim()) return;
     try {
       setApiKey(searchProviderId, keyDraft.trim());
+      probe('settings.key-save', true, searchProviderId);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (err) {
       Alert.alert(
@@ -365,6 +372,7 @@ export default function SettingsScreen() {
           style: 'destructive',
           onPress: () => {
             clearApiKey(searchProviderId);
+            probe('settings.key-clear', true, searchProviderId);
             Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           },
         },
@@ -433,7 +441,10 @@ export default function SettingsScreen() {
               icon="globe-outline"
               title={p.label}
               selected={p.id === searchProviderId}
-              onPress={() => setSearchProvider(p.id as SearchProviderId)}
+              onPress={() => {
+                probe('settings.provider-change', true, p.id);
+                setSearchProvider(p.id as SearchProviderId);
+              }}
             />
           ))}
           {provider.requiresApiKey ? (
@@ -601,7 +612,10 @@ export default function SettingsScreen() {
               icon={o.icon}
               title={o.label}
               selected={appearance === o.value}
-              onPress={() => setAppearance(o.value)}
+              onPress={() => {
+                probe('settings.appearance', true, o.value);
+                setAppearance(o.value);
+              }}
             />
           ))}
         </ListGroup>

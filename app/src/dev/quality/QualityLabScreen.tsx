@@ -12,6 +12,7 @@ import { useChatStore } from '../../store/chatStore';
 import { pickBackupFile } from '../../backup';
 import { shareTextAsFile } from '../../export/exportThread';
 import { analyzeTurns, buildReport, reportToMarkdown } from './report';
+import { clearProbes, probeReportToMarkdown, useProbes } from '../../logging/probes';
 import { extractTurns } from './turns';
 import { HARD_CASES } from './hardCases';
 import type { AnalyzedTurn } from './types';
@@ -36,6 +37,8 @@ export default function QualityLabScreen() {
   const [busy, setBusy] = useState(false);
   const [source, setSource] = useState<string>('');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const probes = useProbes();
+  const failingProbes = probes.statuses.filter((s) => s.failCount > 0);
 
   const analyze = (label: string, list: Parameters<typeof extractTurns>[0]) => {
     setBusy(true);
@@ -75,6 +78,13 @@ export default function QualityLabScreen() {
     if (!report) return;
     const markdown = reportToMarkdown(report, 'Answer quality (device)');
     const result = await shareTextAsFile('quality-report', markdown);
+    if (result === 'copied') {
+      Alert.alert('Report copied', 'Sharing is unavailable — the report is on your clipboard.');
+    }
+  };
+
+  const shareProbes = async () => {
+    const result = await shareTextAsFile('probe-report', probeReportToMarkdown(probes));
     if (result === 'copied') {
       Alert.alert('Report copied', 'Sharing is unavailable — the report is on your clipboard.');
     }
@@ -209,6 +219,48 @@ export default function QualityLabScreen() {
           </>
         ) : null}
 
+        <ListGroup
+          title="Probes"
+          footer="Fired-vs-never coverage since launch. Share the report after a full manual pass so a human can see what ran, what failed, and what never fired."
+        >
+          <ListRow
+            icon="checkmark-circle-outline"
+            title="Fired"
+            value={`${probes.firedCount}/${probes.total}`}
+          />
+          <ListRow icon="alert-circle-outline" title="Failing" value={`${probes.failedCount}`} />
+          <ListRow
+            icon="help-circle-outline"
+            title="Never fired"
+            value={`${probes.neverFired.length}`}
+          />
+          <ListRow
+            icon="share-outline"
+            title="Share probe report"
+            onPress={() => void shareProbes()}
+          />
+          <ListRow
+            icon="copy-outline"
+            title="Copy probe report"
+            onPress={() => {
+              Clipboard.setStringAsync(probeReportToMarkdown(probes)).catch(() => undefined);
+              Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            }}
+          />
+          <ListRow icon="trash-outline" title="Clear probes" onPress={() => clearProbes()} />
+        </ListGroup>
+        {failingProbes.length > 0 ? (
+          <ListGroup title="Failing probes">
+            {failingProbes.map((s) => (
+              <ListRow
+                key={s.id}
+                icon="alert-circle-outline"
+                title={s.id}
+                value={`${s.failCount}×`}
+              />
+            ))}
+          </ListGroup>
+        ) : null}
         <ListGroup
           title="Hard-question bench"
           footer="Difficult questions with the correct answer written next to them. Send one to the chat to see how the phone answers it."

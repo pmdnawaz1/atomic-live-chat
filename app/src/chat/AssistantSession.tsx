@@ -41,6 +41,7 @@ import { getPath, getSiblingIds, resolveDeepestLeaf, deleteBranch } from '../sto
 import { PERSONAS, expandSlashCommand, getSlashCommandProblem } from '../personas';
 import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
 import { buildGroundingContext, composePrompt } from '../search/grounding';
+import { probe, probeFail } from '../logging/probes';
 import { getMemoryDb } from '../memory/singleton';
 import { createEmbedder } from '../memory/embed';
 import { buildContext, slotBudgets } from '../memory/context';
@@ -246,6 +247,7 @@ export default function AssistantSession({
   };
 
   const handleStop = useCallback(() => {
+    probe('chat.stop');
     stopRequestedRef.current = true;
     stop?.();
   }, [stop]);
@@ -259,11 +261,13 @@ export default function AssistantSession({
 
   const openCanvas = useCallback((content: string, language?: string) => {
     Haptics.selectionAsync();
+    probe('chat.canvas-open', true, language ?? 'text');
     setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content, language });
   }, []);
 
   const openReader = useCallback((title: string, content: string) => {
     Haptics.selectionAsync();
+    probe('chat.reader-open');
     setReader({ title, text: content });
   }, []);
 
@@ -419,12 +423,14 @@ export default function AssistantSession({
           }
         );
         if (grounding.contextBlock) {
+          probe('search.grounding', true, searchProviderId);
           citations = grounding.results;
           citationsStale = grounding.stale;
           citationsSnippetOnly = grounding.snippetOnly;
           contextBlock = grounding.contextBlock;
         } else {
           searchFailed = grounding.error || 'no results';
+          probe('search.grounding', false, searchFailed);
         }
       } catch (e) {
         searchFailed = (e as Error).message;
@@ -614,6 +620,7 @@ export default function AssistantSession({
 
       const durationMs = Date.now() - startTime;
       const estTokens = Math.ceil(finalText.length / 4);
+      probe('chat.stream-done', true, `${estTokens} tok`);
       addTurnTrace({
         id: assistantId,
         threadId,
@@ -652,6 +659,7 @@ export default function AssistantSession({
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
       const errMsg = (e as Error).message;
+      probeFail('chat.stream-done', e);
       // No error node: "Something went wrong" text must not reseed future turns.
       setFailedTurn({ text, parentId, regen: false });
       addTurnTrace({
@@ -769,6 +777,7 @@ export default function AssistantSession({
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
           const errMsg = (e as Error).message;
+          probeFail('chat.stream-done', e);
           // Drop the empty target node so error text never reseeds future turns.
           const failedNodes = useChatStore.getState().threads.find((t) => t.id === threadId)?.nodes;
           const userNodeId = failedNodes?.[targetNodeId]?.parentId ?? null;
@@ -882,6 +891,7 @@ export default function AssistantSession({
 
   const handleSend = async () => {
     if (sendingRef.current) return;
+    probe('chat.send');
     const problem = getSlashCommandProblem(input.trim());
     if (problem) {
       Alert.alert('Slash command needs text', problem.hint);
@@ -900,6 +910,7 @@ export default function AssistantSession({
 
   const handlePickSuggestion = (prompt: string) => {
     if (!thread) return;
+    probe('chat.suggestion-pick', true, prompt.slice(0, 60));
     if (!canStartTurn(isReady, sendingRef.current)) {
       // Before the model loads there is nothing to answer yet: keep the
       // prompt in the composer instead of orphaning a user message.
@@ -923,6 +934,7 @@ export default function AssistantSession({
 
   const handleRegenerate = (node: MessageNode) => {
     if (!thread || !node.parentId || sending) return;
+    probe('chat.regenerate');
     const userNode = thread.nodes[node.parentId];
     if (!userNode) return;
     const newAssistantId = addMessage(threadId, userNode.id, { role: 'assistant', content: '' });
@@ -936,6 +948,7 @@ export default function AssistantSession({
   const handleSwitchSibling = useCallback(
     (node: MessageNode, direction: -1 | 1) => {
       if (!thread || sendingRef.current) return;
+      probe('chat.version-nav');
       const siblings = getSiblingIds(thread, node.id);
       const index = siblings.indexOf(node.id);
       const nextIndex = index + direction;
@@ -977,13 +990,16 @@ export default function AssistantSession({
   };
 
   const runSearch = async (query: string) => {
+    probe('chat.search-sheet', true, query.slice(0, 60));
     setSearchSheet({ query, results: [] });
     setSearching(true);
     try {
       const provider = SEARCH_PROVIDERS[searchProviderId];
       const results = await provider.search(query, apiKey);
+      probe('search.grounding', true, `${results.length} results`);
       setSearchSheet({ query, results });
     } catch (e) {
+      probeFail('search.grounding', e);
       setSearchSheet({ query, results: [], error: formatSearchError(e) });
     } finally {
       setSearching(false);
@@ -1040,7 +1056,10 @@ export default function AssistantSession({
         key: 'copy',
         label: 'Copy',
         icon: 'copy-outline',
-        onPress: () => Clipboard.setStringAsync(node.content),
+        onPress: () => {
+          probe('chat.copy');
+          void Clipboard.setStringAsync(node.content);
+        },
       },
       {
         key: 'export',
@@ -1081,7 +1100,10 @@ export default function AssistantSession({
         key: 'trace',
         label: 'View execution trace',
         icon: 'analytics-outline',
-        onPress: () => setViewTrace(trace),
+        onPress: () => {
+          probe('chat.trace-view');
+          setViewTrace(trace);
+        },
       });
     }
     actions.push({
@@ -1183,7 +1205,14 @@ export default function AssistantSession({
                   onOpenCanvas={openCanvas}
                   onOpenReader={isAssistant ? () => openReader('Reader', item.content) : undefined}
                   onRegenerate={isAssistant && !sending ? () => handleRegenerate(item) : undefined}
-                  onShare={isAssistant ? () => void shareMessageFile(item) : undefined}
+                  onShare={
+                    isAssistant
+                      ? () => {
+                          probe('chat.share-message');
+                          void shareMessageFile(item);
+                        }
+                      : undefined
+                  }
                   versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
                   versionCount={siblings.length > 1 ? siblings.length : undefined}
                   onPrevVersion={sending ? undefined : () => handleSwitchSibling(item, -1)}

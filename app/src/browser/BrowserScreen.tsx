@@ -11,6 +11,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { useOffline } from '../network/useOffline';
 import { Icon, IconButton } from '../ui/Icon';
 import { Sheet, ListGroup, ListRow } from '../ui/Sheet';
@@ -127,6 +128,7 @@ export default function BrowserScreen() {
           : 'This page could not be read, so only its link was sent to chat — no page text.'
       );
     }
+    probe('browser.send-to-chat', true, label.slice(0, 60));
     navigation.navigate('Chat', { pendingContext: { label, block } });
   };
 
@@ -143,6 +145,7 @@ export default function BrowserScreen() {
   const openTab = () => {
     const tab = { id: newTabId(), url: HOME_URL };
     Haptics.selectionAsync();
+    probe('browser.tab-open');
     setTabs((prev) => [...prev, tab]);
     setActiveId(tab.id);
     setAddressInput(HOME_URL);
@@ -150,6 +153,7 @@ export default function BrowserScreen() {
 
   const closeTab = (id: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    probe('browser.tab-close');
     const next = closeTabState(tabs, activeId, id, HOME_URL);
     setTabs(next.tabs);
     setActiveId(next.activeId);
@@ -171,6 +175,7 @@ export default function BrowserScreen() {
   };
 
   const onNavigationStateChange = (nav: WebViewNavigation) => {
+    probe('browser.navigate');
     setAddressInput(nav.url);
     setCanGoBack(nav.canGoBack);
     setCanGoForward(nav.canGoForward);

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { zustandMmkvStorage } from './storage';
+import { probe } from '../logging/probes';
 
 /**
  * Pinned user facts/preferences ("memory") independent of any one thread's
@@ -23,6 +24,7 @@ export const useMemoryStore = create<MemoryState>()(
       addNote: (note) => {
         const trimmed = note.trim().slice(0, 500);
         if (!trimmed) return;
+        probe('memory.note-add', true, trimmed.slice(0, 60));
         set((state) =>
           state.pinnedNotes.includes(trimmed)
             ? state
@@ -40,8 +42,10 @@ export const useMemoryStore = create<MemoryState>()(
           return { pinnedNotes };
         });
       },
-      removeNote: (index) =>
-        set((state) => ({ pinnedNotes: state.pinnedNotes.filter((_, i) => i !== index) })),
+      removeNote: (index) => {
+        probe('memory.note-delete');
+        set((state) => ({ pinnedNotes: state.pinnedNotes.filter((_, i) => i !== index) }));
+      },
     }),
     {
       name: 'memory',

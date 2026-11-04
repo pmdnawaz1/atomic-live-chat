@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { ApiError } from '../sync/api';
 import { useSessionStore } from '../sync/sessionStore';
 import {
@@ -228,6 +229,10 @@ export default function AuthScreen({ syncSubtitle }: { syncSubtitle?: string }) 
   const setBaseUrl = useSessionStore((s) => s.setBaseUrl);
   const syncStatus = useSyncStore((s) => s.status);
   const syncError = useSyncStore((s) => s.lastError);
+
+  useEffect(() => {
+    probe('nav.auth');
+  }, []);
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [emailDraft, setEmailDraft] = useState('');

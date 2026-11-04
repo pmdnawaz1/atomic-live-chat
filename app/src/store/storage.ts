@@ -1,4 +1,5 @@
 import { createMMKV, type MMKV } from 'react-native-mmkv';
+import { probe } from '../logging/probes';
 import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 
@@ -88,6 +89,7 @@ function getOrCreateEncryptionKey(): string {
 }
 
 let activeKey = getOrCreateEncryptionKey();
+probe('storage.ready', true, health.persisted ? 'persistent' : 'ephemeral');
 
 function openStorage(): MMKV {
   try {

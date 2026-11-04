@@ -11,6 +11,7 @@ import { useTheme } from '../theme';
 import ScreenHeader from '../ui/ScreenHeader';
 import { ListGroup, ListRow } from '../ui/Sheet';
 import { Icon, IconButton } from '../ui/Icon';
+import { probe, probeFail } from '../logging/probes';
 import { deleteModelFiles, formatBytes, getDiskSpace, type DiskSpace } from './storage';
 import { cancelModelDownload, downloadBlocksDelete, useDownloadStore } from './downloadStore';
 import { deleteGgufFile, importGgufFile, migrateCachedCustomModels } from './gguf';
@@ -117,8 +118,10 @@ function ModelRow({ item }: { item: CatalogModel }) {
               try {
                 await deleteModelFiles(item.config);
                 forgetDownloadedModel(item.id);
+                probe('models.weights-delete', true, item.id);
                 Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               } catch (e) {
+                probeFail('models.weights-delete', e);
                 Alert.alert('Delete failed', (e as Error).message);
               } finally {
                 setDeleting(false);
@@ -135,6 +138,7 @@ function ModelRow({ item }: { item: CatalogModel }) {
       style={({ pressed }) => [styles.model, pressed && { backgroundColor: theme.bgPressed }]}
       onPress={() => {
         Haptics.selectionAsync();
+        probe('models.activate', true, item.id);
         setActiveModel(item.id);
       }}
       accessibilityRole="button"

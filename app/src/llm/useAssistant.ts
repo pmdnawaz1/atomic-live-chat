@@ -16,6 +16,7 @@ import { markModelLoaded, markModelUnloaded } from './loadedModels';
 import { PERSONAS } from '../personas';
 import { PersonaId } from '../types';
 import { CHAT_MAX_NEW_TOKENS, CHAT_TEMPERATURE } from './generation';
+import { probe, probeFail } from '../logging/probes';
 
 export interface SeedMessage {
   role: 'user' | 'assistant';
@@ -163,8 +164,14 @@ export function useBuiltinAssistant(
       switchTo: () => switchConversation(key, conversation, historyRef.current!),
       isCancelled: () => cancelled,
       onLoaded: () => setLoadedKey(key),
-      onReady: () => setReadyKey(key),
-      onError: (error) => setLoadError({ key, error }),
+      onReady: () => {
+        probe('llm.engine-ready', true, key);
+        setReadyKey(key);
+      },
+      onError: (error) => {
+        probeFail('llm.engine-error', error);
+        setLoadError({ key, error });
+      },
     });
     return () => {
       cancelled = true;

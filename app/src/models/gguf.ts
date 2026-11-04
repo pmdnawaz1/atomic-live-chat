@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import { probe, probeFail } from '../logging/probes';
 
 /**
  * Custom GGUF weights must live in persistent app storage. They used to be
@@ -43,13 +44,19 @@ export function isEvictableCacheUri(
  * cache copy. Returns the durable URI to register.
  */
 export async function importGgufFile(sourceUri: string, fileName: string): Promise<string> {
-  const dir = persistentGgufDir(FileSystem.documentDirectory);
-  const dest = persistentGgufUri(FileSystem.documentDirectory, fileName);
-  if (!dir || !dest) throw new Error('Storage is not available on this device.');
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-  await FileSystem.copyAsync({ from: sourceUri, to: dest });
-  await FileSystem.deleteAsync(sourceUri, { idempotent: true }).catch(() => undefined);
-  return dest;
+  try {
+    const dir = persistentGgufDir(FileSystem.documentDirectory);
+    const dest = persistentGgufUri(FileSystem.documentDirectory, fileName);
+    if (!dir || !dest) throw new Error('Storage is not available on this device.');
+    await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+    await FileSystem.copyAsync({ from: sourceUri, to: dest });
+    await FileSystem.deleteAsync(sourceUri, { idempotent: true }).catch(() => undefined);
+    probe('models.gguf-import', true, fileName.slice(0, 60));
+    return dest;
+  } catch (e) {
+    probeFail('models.gguf-import', e);
+    throw e;
+  }
 }
 
 export interface CustomModelRef {
@@ -84,6 +91,7 @@ export async function migrateCachedCustomModels(models: CustomModelRef[]): Promi
       // Leave it: the cache copy may still load, and we retry next mount.
     }
   }
+  probe('models.gguf-migrated', true, `${moved.length} moved/${missing.length} missing`);
   return { moved, missing };
 }
 
@@ -96,4 +104,5 @@ export async function deleteGgufFile(uri: string): Promise<void> {
   const owned = (doc && uri.startsWith(doc)) || isEvictableCacheUri(uri, FileSystem.cacheDirectory);
   if (!owned) return;
   await FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined);
+  probe('models.gguf-delete');
 }
