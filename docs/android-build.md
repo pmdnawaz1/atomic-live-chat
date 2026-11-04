@@ -112,9 +112,9 @@ Play Console requires `.aab` for new apps (APK stays fine for sideloading
 and device testing). The same signing config from the Release APK section
 applies; only the Gradle task and output change:
 
-```powershell
+```sh
 cd android
-..\gradle-home\gradle-8.10.2\bin\gradle bundleRelease
+gradle bundleRelease 
 ```
 
 Output: `android\app\build\outputs\bundle\release\app-release.aab`. The
