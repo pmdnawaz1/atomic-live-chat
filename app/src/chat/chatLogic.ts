@@ -257,6 +257,18 @@ export function isResumingTurn(opts: {
   return (!!opts.autoSend || !!opts.targetNodeId) && !opts.isReady && !opts.error;
 }
 
+/**
+ * Reader mode: messages longer than this get an "Open in reader" action that
+ * shows the single message full-screen, without the surrounding chat chrome.
+ * ~250 words — a few phone screens, where in-place reading gets tedious.
+ */
+export const READER_MIN_CHARS = 1500;
+
+/** True when the message is long enough to deserve the full-screen reader. */
+export function shouldOfferReader(content: string): boolean {
+  return content.trim().length > READER_MIN_CHARS;
+}
+
 /** Synthetic trace id for a turn that failed before producing a message node. */
 export function failedTurnTraceId(threadId: string, startTime: number): string {
   return `failed-${threadId}-${startTime}`;

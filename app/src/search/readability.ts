@@ -148,7 +148,7 @@ function decodeUtf8(bytes: Uint8Array): string {
       );
       i += 3;
     } else {
-      out += String.fromCharCode(
+      out += String.fromCodePoint(
         ((b & 0x07) << 18) |
           ((bytes[i + 1]! & 0x3f) << 12) |
           ((bytes[i + 2]! & 0x3f) << 6) |

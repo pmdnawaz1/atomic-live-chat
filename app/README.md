@@ -33,8 +33,8 @@ src/
   account/      sign-in / registration UI (works against ../server; app is fully usable signed out)
   attachments/  text-file picker → sent as context for the next reply
   backup/       full backup (threads + memory + settings) to a user-chosen folder, restore/merge
-  chat/         chat UI (message list, input, streaming, canvas editor, search-results sheet,
-                per-thread settings sheet, export actions, per-turn trace viewer)
+  chat/         chat UI (message list, input, streaming, canvas editor, reader, search-results sheet,
+                per-thread settings sheet, export actions, per-turn trace viewer, history sidebar)
   browser/      in-app WebView browser (multi-tab; opened from citations/search results)
   export/       thread/message export to .md/.pdf via the native share sheet
   search/       search providers (DuckDuckGo + Bing fallback, Brave/Tavily), grounding/RAG glue,
@@ -54,11 +54,11 @@ src/
   store/        zustand stores (chat threads, settings, memory) backed by MMKV
                 (+ SecureStore API-key module with v0→v1 migration)
   sync/         accounts/sync client (dirty-queue engine, token storage, share/import)
-  navigation/   native-stack + sidebar shell (plus onboarding gate)
+  navigation/   native-stack shell (plus onboarding gate; sidebar UI is chat/ChatHistoryPanel)
   logging/      per-turn trace log (search, token budget, generation, write-back)
   theme/        light/dark theme
   types/        shared TypeScript types
-  ui/           shared primitives (Icon, Sheet, ScreenHeader, keyboard hook)
+  ui/           shared primitives (Icon, Sheet, ListGroup, ListRow, ScreenHeader, keyboard hook)
 ```
 
 `scripts/eval/` holds the response eval harness (cases, fixtures, runner,
@@ -87,10 +87,10 @@ query and classify the intent (chat / web search / memory recall / tool
 action), retrieve facts + hybrid memory + cached web results, build a fixed
 token-budget context (system → facts → summary → memories → web, shed in
 drop order), stream the reply, then write back in the background (log the
-turn, embed it, extract facts, roll the summary, enforce caps).
+turn, embed it, extract facts + graph triplets, roll the summary, enforce caps).
 
 - One SQLite file (`personal-smart-ai.sqlite`, op-sqlite): message log,
-  rolling summaries, durable facts, semantic chunks (FTS5), search /
+  rolling summaries, durable facts, semantic chunks (FTS5), graph tables, search /
   embedding / semantic caches. The same SQL runs in jest via
   `better-sqlite3` (devDependency, never bundled), including real FTS5.
 - Vector search uses `vec0` when the module is present and a capped BLOB

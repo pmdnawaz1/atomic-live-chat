@@ -3,9 +3,9 @@ import * as SecureStore from 'expo-secure-store';
 import * as Crypto from 'expo-crypto';
 
 /**
- * All persisted state lives in this on-device key-value store. Nothing here
- * is ever synced to a server — chats, settings, and API keys stay on the
- * phone (see docs/project-plan.md §7), and stay encrypted on the phone too.
+ * All persisted state lives in this on-device key-value store, encrypted at
+ * rest. Chats, settings, and memory sync to our accounts server only when
+ * signed in (see the backend plan); API keys never leave the phone.
  * The key itself lives in the OS keychain/keystore (via expo-secure-store),
  * not in MMKV alongside the data it protects.
  */

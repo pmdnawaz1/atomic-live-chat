@@ -106,6 +106,31 @@ every `prebuild --clean`:
 `arm64-v8a`-only is set via `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a`
 in the env script (faster builds; drop it for universal APKs).
 
+## Release App Bundle (.aab)
+
+Play Console requires `.aab` for new apps (APK stays fine for sideloading
+and device testing). The same signing config from the Release APK section
+applies; only the Gradle task and output change:
+
+```powershell
+cd android
+..\gradle-home\gradle-8.10.2\bin\gradle bundleRelease
+```
+
+Output: `android\app\build\outputs\bundle\release\app-release.aab`. The
+bundle carries every ABI in `reactNativeArchitectures` (Play generates
+per-device APKs from it), so the arm64-only note above still applies.
+
+To verify locally before upload, build installable APKs from the bundle
+with [bundletool](https://github.com/google/bundletool/releases):
+
+```powershell
+java -jar bundletool.jar build-apks --bundle=app-release.aab --output=app.apks --mode=universal
+java -jar bundletool.jar install-apks --apks=app.apks
+```
+
+Then upload the `.aab` to Play Console (internal testing track first).
+
 ## Troubleshooting
 
 - **Plugin resolution failures behind a proxy**: the egress proxy port may

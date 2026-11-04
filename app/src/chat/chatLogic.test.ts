@@ -25,6 +25,7 @@ import {
   needsPendingContextConfirm,
   sameCallbackPresence,
   shouldGroundTurn,
+  shouldOfferReader,
   shouldStickToBottom,
   sumSlotTokens,
   threadMatchesQuery,
@@ -324,6 +325,19 @@ describe('sumSlotTokens', () => {
     expect(sumSlotTokens(['abcd', 'ef'])).toBe(1.5);
     expect(sumSlotTokens([])).toBe(0);
     expect(sumSlotTokens(undefined)).toBe(0);
+  });
+});
+
+describe('shouldOfferReader', () => {
+  it('offers the reader for long messages only', () => {
+    expect(shouldOfferReader('short')).toBe(false);
+    expect(shouldOfferReader('x'.repeat(1500))).toBe(false);
+    expect(shouldOfferReader('x'.repeat(1501))).toBe(true);
+  });
+
+  it('ignores surrounding whitespace', () => {
+    expect(shouldOfferReader('   ')).toBe(false);
+    expect(shouldOfferReader(`  ${'y'.repeat(1501)}  `)).toBe(true);
   });
 });
 

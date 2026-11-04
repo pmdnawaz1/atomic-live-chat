@@ -19,6 +19,20 @@ describe('decodePageBytes', () => {
     const html = '<html><body><p>Hyderabad 32 °C — sunny</p></body></html>';
     expect(decodePageBytes(new TextEncoder().encode(html))).toContain('32 °C');
   });
+
+  it('decodes astral-plane characters when TextDecoder is unavailable', () => {
+    // Manual-decoder fallback path (no TextDecoder polyfill): U+1F600 in
+    // UTF-8 is F0 9F 98 80 and must survive as one code point.
+    const g = globalThis as { TextDecoder?: unknown };
+    const realDecoder = g.TextDecoder;
+    g.TextDecoder = undefined;
+    try {
+      const bytes = new Uint8Array([0x48, 0x69, 0x20, 0xf0, 0x9f, 0x98, 0x80]);
+      expect(decodePageBytes(bytes)).toContain('Hi \u{1F600}');
+    } finally {
+      g.TextDecoder = realDecoder;
+    }
+  });
 });
 
 describe('stripInvisible', () => {

@@ -22,6 +22,7 @@ import SuggestedPrompts from './SuggestedPrompts';
 import MessageActionSheet, { MessageAction } from './MessageActionSheet';
 import SearchResultsSheet from './SearchResultsSheet';
 import CanvasSheet from './CanvasSheet';
+import ReaderSheet from './ReaderSheet';
 import TraceSheet from './TraceSheet';
 import {
   addTurnTrace,
@@ -189,6 +190,7 @@ export default function AssistantSession({
   const [canvas, setCanvas] = useState<{ title: string; text: string; language?: string } | null>(
     null
   );
+  const [reader, setReader] = useState<{ title: string; text: string } | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
   const listRef = useRef<FlashListRef<MessageNode>>(null);
@@ -258,6 +260,11 @@ export default function AssistantSession({
   const openCanvas = useCallback((content: string, language?: string) => {
     Haptics.selectionAsync();
     setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content, language });
+  }, []);
+
+  const openReader = useCallback((title: string, content: string) => {
+    Haptics.selectionAsync();
+    setReader({ title, text: content });
   }, []);
 
   // Only a transfer we actually watched counts as a download: a cached model
@@ -1174,6 +1181,7 @@ export default function AssistantSession({
                   }}
                   onOpenUrl={openUrl}
                   onOpenCanvas={openCanvas}
+                  onOpenReader={isAssistant ? () => openReader('Reader', item.content) : undefined}
                   onRegenerate={isAssistant && !sending ? () => handleRegenerate(item) : undefined}
                   onShare={isAssistant ? () => void shareMessageFile(item) : undefined}
                   versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
@@ -1294,6 +1302,12 @@ export default function AssistantSession({
           applyPendingContext({ label, block: `Canvas text for context — ${label}:\n${text}` });
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
+      />
+      <ReaderSheet
+        visible={!!reader}
+        title={reader?.title ?? 'Reader'}
+        text={reader?.text ?? ''}
+        onClose={() => setReader(null)}
       />
       <TraceSheet visible={!!viewTrace} trace={viewTrace} onClose={() => setViewTrace(null)} />
     </>

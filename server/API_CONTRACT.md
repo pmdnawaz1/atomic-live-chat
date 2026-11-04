@@ -88,6 +88,9 @@ Error codes used by this API:
 - Effect: deletes the user row and all owned rows in one transaction
   (`users`, `refresh_tokens`, `sync_settings`, `memory_notes`, `threads`,
   `share_links`). No soft-delete stage; deletion is immediate and total.
+  (`users.deleted_at` exists in the schema but is vestigial: it is stamped
+  and the row hard-deleted in the same transaction, so no soft-deleted
+  state is ever readable.)
 - Response `200`: `{ "ok": true, "purgedAt": "..." }`.
 - Errors: `UNAUTHORIZED`.
 

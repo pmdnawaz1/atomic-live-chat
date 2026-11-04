@@ -221,6 +221,9 @@ export class PgAuthStore implements AuthStore {
       // Mark, then remove every row owned by the user. Foreign keys also
       // carry ON DELETE CASCADE; the explicit deletes keep this correct
       // even if cascade rules ever change.
+      // users.deleted_at is vestigial, not a soft-delete stage: it is stamped
+      // here and the row is hard-deleted below in the same transaction, so no
+      // soft-deleted state is ever readable (see API_CONTRACT.md).
       await client.query(`UPDATE users SET deleted_at = now() WHERE id = $1`, [
         userId,
       ]);

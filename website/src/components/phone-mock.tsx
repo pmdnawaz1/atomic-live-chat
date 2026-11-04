@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Globe, Menu, SquarePen } from "lucide-react";
+import { ArrowUp, Menu, SquarePen } from "lucide-react";
 
 import { Mascot } from "./mascot";
 import { WorkingLine } from "./working-line";

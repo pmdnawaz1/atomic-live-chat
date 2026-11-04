@@ -288,3 +288,48 @@ Full evidence, plus code the docs missed (backup, trace viewer, eval
 harness, Bing fallback) and open decisions (license, domain), is in
 [audits/2026-10-20-consolidation.md](audits/2026-10-20-consolidation.md). Start at
 [README.md](README.md) for the consolidated index.
+
+---
+
+## 8. Re-audit 2026-11-04 — alignment pass
+
+Sections 1–7 kept as history. Verified every material doc claim against
+`app/src` (160 files), `server/src` (15 files), `website/src` (32 files)
+on branch `fix/logical-flow-review`:
+
+- The 2026-10-20 logical-flow review (36 P0 · ~100 P1 · 14 P2) is largely
+  fixed in code — Canvas whitelist, grounding toggle, SecureStore keys,
+  storage resilience, sync correctness (meta reset, 64-bit note ids,
+  edit-time stamps, applied-flag reconcile, tombstone handling), search
+  ranking and guards, engine hardening, theme/onboarding/share UI, graph
+  recall, website copy/manifest/blog, CI website job (see
+  [audits/2026-11-04-alignment.md](audits/2026-11-04-alignment.md) §A for
+  the file-by-file evidence). Neither the backlog nor this ledger tracked
+  the fix pass; this section plus that audit close the loop.
+- Counts corrected everywhere: 51 jest suites / ~485 tests (was "22 / ~200"),
+  160 app files (was 109), eval 92.8% / 89.0% hard at 2026-10-27 (was
+  92.2% / 89.6%).
+- Still open and correctly tracked: first device run, KV-cache calibration,
+  background behavior, two-device sync (#1/#3/#25/B4); background downloads
+  partial (#14); EmbeddingGemma, Phase-5 jobs, voice blocked, targetSdk,
+  domain/email, license (decisions/pre-submission).
+- Newly filed from this pass: AAB packaging gap (checklist wants AAB, build
+  doc covers APK only), GGUF cache→persistent migration confirmation,
+  Play-listing title vs app-name confirmation — see backlog.
+- New entry point: [architecture.md](architecture.md) (intent, architecture,
+  codebase inventory, gaps, verification).
+
+---
+
+## 9. Every-line pass 2026-11-04 (same day)
+
+All 160 `app/src` files, 15 `server/src` files + 4 test suites + 2
+migrations, and 32 `website/src` files + 2 test suites were read fully (10
+scoped verifiers + synthesis; see
+[audits/2026-11-04-alignment.md](audits/2026-11-04-alignment.md) §G).
+Found 3 P0 (privacy-doc staleness incl. a stale `storage.ts` comment,
+vestigial `users.deleted_at` vs the no-soft-delete contract, apiKeys-guard
+regex gap), 23 P1 (16 stale doc lines fixed in place; 7 code bugs filed as
+backlog F4–F8, F11), and 6 P2 nits (4 fixed, 2 filed with F8). B11 (GGUF
+migration) confirmed running and closed; backlog F1 marked done. The
+settings/backup/export/attachments/logging scope came back clean.

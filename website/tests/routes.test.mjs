@@ -16,6 +16,7 @@ const read = (p) => readFileSync(p, "utf8");
 const postsSrc = read(join(websiteRoot, "src/lib/posts.ts"));
 const bodiesSrc = read(join(websiteRoot, "src/lib/post-content.tsx"));
 const sitemapSrc = read(join(websiteRoot, "src/app/sitemap.ts"));
+const slugSrc = read(join(websiteRoot, "src/app/blog/[slug]/page.tsx"));
 const headerSrc = read(join(websiteRoot, "src/components/site-header.tsx"));
 const footerSrc = read(join(websiteRoot, "src/components/site-footer.tsx"));
 const homeSrc = read(join(websiteRoot, "src/app/page.tsx"));
@@ -40,6 +41,20 @@ describe("blog", () => {
   it("has index and dynamic post routes", () => {
     assert.ok(existsSync(join(websiteRoot, "src/app/blog/page.tsx")));
     assert.ok(existsSync(join(websiteRoot, "src/app/blog/[slug]/page.tsx")));
+  });
+
+  it("posts are stored oldest-first (newer/older nav depends on it)", () => {
+    const dates = [...postsSrc.matchAll(/isoDate: "(\d{4}-\d{2}-\d{2})"/g)].map((m) => m[1]);
+    assert.deepEqual(dates, [...dates].sort());
+  });
+
+  it("newer/older nav follows oldest-first order", () => {
+    assert.match(slugSrc, /const older = index > 0 \? posts\[index - 1\]/);
+    assert.match(slugSrc, /const newer = index < posts\.length - 1 \? posts\[index \+ 1\]/);
+  });
+
+  it("sitemap dates /blog/ from the newest post", () => {
+    assert.match(sitemapSrc, /posts\[posts\.length - 1\]\?\.isoDate/);
   });
 
   it("no post reintroduces the unverified 800 MB figure", () => {

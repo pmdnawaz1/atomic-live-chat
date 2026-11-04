@@ -41,8 +41,8 @@ export default async function BlogPost({ params }: { params: Promise<{ slug: str
   const Body = postBodies[slug];
   if (!post || !Body) notFound();
   const index = posts.findIndex((p) => p.slug === slug);
-  const newer = index > 0 ? posts[index - 1] : undefined;
-  const older = index < posts.length - 1 ? posts[index + 1] : undefined;
+  const older = index > 0 ? posts[index - 1] : undefined;
+  const newer = index < posts.length - 1 ? posts[index + 1] : undefined;
   return (
     <article className="mx-auto max-w-3xl px-5 py-16 sm:py-20">
       <JsonLd

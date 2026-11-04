@@ -31,7 +31,7 @@ export default function BlogIndex() {
         No growth hacks, no popups. Each post answers one real question about private AI.
       </p>
       <ul className="mt-12 space-y-2">
-        {posts.map((post) => (
+        {[...posts].reverse().map((post) => (
           <li key={post.slug}>
             <Link
               href={`/blog/${post.slug}/`}

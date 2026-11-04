@@ -2,6 +2,14 @@
 
 Oct 8, 2026 · @Sarfaraz Nawaz
 
+> **Implementation status (2026-11-04):** this plan shipped as
+> `app/src/memory` (per-message pipeline, op-sqlite + FTS5, vec0-or-BLOB
+> vectors, four caches, fact + graph write-back, Memory screen) on React
+> Native + ExecuTorch — not the stack-neutral llama.cpp sketch below.
+> HashEmbedder (256-dim) stands in for EmbeddingGemma; Phase-5 background
+> jobs while charging are still open. Present state:
+> [`architecture.md`](architecture.md); live tracking: [`backlog.md`](backlog.md).
+
 Build the app as a per-message pipeline (rewrite, retrieve, build context, generate, write back) on one SQLite file, with caches at four layers, shipped in six phases over about six weeks.
 
 ## Per-message pipeline

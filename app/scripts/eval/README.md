@@ -67,7 +67,7 @@ Deterministic checks (see `gradeAnswer()` in `src/dev/quality/answerChecks.ts`):
 - **Per-case expectations** (`expect` in `cases.json`):
   - `intent`: the intents the answer must satisfy — `direct-answer`, `value`,
     `list`, `steps`, `clarify`, `safety`, `cited`, `key-facts`,
-    `no-fabrication`, `concise`, `complete`.
+    `no-fabrication`, `concise`, `complete`, `recall`, `on-topic`, `no-meta`, `no-template`, `rich`.
   - `list`: a real bullet or numbered list.
   - `rich`: headings, lists or tables, plus bold.
   - `number`: gives a figure.
@@ -80,6 +80,7 @@ Deterministic checks (see `gradeAnswer()` in `src/dev/quality/answerChecks.ts`):
   passes from model weights). Memory cases run at `temp: 0` unless `--temp`
   overrides. Use fictional names (Bruno, Zara Quirke) — famous facts can't
   prove recall.
+- **Harness = device (F6):** both grade with real citation counts and the same mountain/everest example leniency. Scores logged before 2026-11-04 used `citationCount=MAX_SAFE_INTEGER` in the harness, so `citations-in-range` could not fail there — rerun to re-baseline.
 
 Add a case whenever a bad answer shows up on the phone. Put the exact question
 in `cases.json`, run with `--refresh --only <id>`, then fix it until it passes.
@@ -108,6 +109,7 @@ failed, ready to run with `--cases`.
 | greeting-opener cleanup, corrected F1 expectation                       | 96.2%                                                    |
 | shared checks with the Quality Lab + hard-question bench                | 92.2% overall · 89.6% hard bench (new checks, see below) |
 | facts-first grounding, charset fix, copyable example removed            | device answers now state values with citations           |
+| 2026-10-27 run (17 shipped + 13 hard)                                   | 92.8% overall · 89.0% hard bench (`reports/latest.md`)   |
 
 The last row is the device-driven round: the Quality Lab graded the
 conversations on a phone, which showed the model copying the prompt's

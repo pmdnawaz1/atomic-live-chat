@@ -15,7 +15,7 @@ import { MessageNode } from '../types';
 import { useTheme, Theme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
 import { cleanAssistantReply } from '../llm/sanitize';
-import { sameCallbackPresence } from './chatLogic';
+import { sameCallbackPresence, shouldOfferReader } from './chatLogic';
 
 /** ChatGPT-style pulsing dot shown at the end of a reply while it streams. */
 function StreamingDot({ color }: { color: string }) {
@@ -149,6 +149,8 @@ export interface MessageBubbleProps {
   onOpenCanvas?: (content: string, language?: string) => void;
   onRegenerate?: () => void;
   onShare?: () => void;
+  /** Opens a long message in the full-screen reader. */
+  onOpenReader?: () => void;
   versionIndex?: number;
   versionCount?: number;
   onPrevVersion?: () => void;
@@ -163,6 +165,7 @@ function MessageBubble({
   onOpenCanvas,
   onRegenerate,
   onShare,
+  onOpenReader,
   versionIndex,
   versionCount,
   onPrevVersion,
@@ -239,7 +242,7 @@ function MessageBubble({
         accessibilityLabel="Assistant message. Long-press for actions."
       >
         {content ? (
-          <Markdown style={markdownStyles(theme)} rules={markdownRules}>
+          <Markdown style={messageMarkdownStyles(theme)} rules={markdownRules}>
             {content}
           </Markdown>
         ) : null}
@@ -309,6 +312,16 @@ function MessageBubble({
               style={styles.smallButton}
             />
           )}
+          {onOpenReader && shouldOfferReader(content) && (
+            <IconButton
+              name="reader-outline"
+              size={18}
+              label="Open in reader"
+              onPress={onOpenReader}
+              color={theme.textMuted}
+              style={styles.smallButton}
+            />
+          )}
           {onLongPress && (
             <IconButton
               name="ellipsis-horizontal"
@@ -346,6 +359,7 @@ export function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bo
     prev.versionCount === next.versionCount &&
     sameCallbackPresence(prev.onRegenerate, next.onRegenerate) &&
     sameCallbackPresence(prev.onShare, next.onShare) &&
+    sameCallbackPresence(prev.onOpenReader, next.onOpenReader) &&
     sameCallbackPresence(prev.onLongPress, next.onLongPress) &&
     sameCallbackPresence(prev.onPrevVersion, next.onPrevVersion) &&
     sameCallbackPresence(prev.onNextVersion, next.onNextVersion)
@@ -412,7 +426,7 @@ const styles = StyleSheet.create({
   versionNavLabel: { fontSize: 12, fontVariant: ['tabular-nums'] },
 });
 
-const markdownStyles = (theme: Theme) => ({
+export const messageMarkdownStyles = (theme: Theme) => ({
   body: { color: theme.text, fontSize: 16, lineHeight: 25 },
   paragraph: { marginTop: 0, marginBottom: 10 },
   heading1: { fontSize: 22, fontWeight: '700' as const, marginTop: 8, marginBottom: 8 },

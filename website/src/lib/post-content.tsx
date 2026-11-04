@@ -25,7 +25,7 @@ export const postBodies: Record<string, () => ReactNode> = {
             indefinitely unless you delete it — and sometimes for a while after.
           </>,
           <>
-            <Strong> derived data</Strong>: what you ask about reveals health worries,
+            <Strong>derived data</Strong>: what you ask about reveals health worries,
             money trouble, work projects. That profile is valuable even when it is
             never sold.
           </>,

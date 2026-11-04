@@ -8,11 +8,13 @@ by accident. How to maintain all of it: [`maintenance.md`](maintenance.md).
 
 | Doc | What it is |
 |---|---|
+| [`architecture.md`](architecture.md) | System architecture & alignment: intent, architecture, codebase inventory, gaps. Start here for the present state. |
 | [`project-plan.md`](project-plan.md) | Project plan: architecture, tech stack, model catalog, milestones, locked decisions. |
 | [`memory-pipeline.md`](memory-pipeline.md) | Memory-pipeline tech plan (per-message pipeline, SQLite schema, caches, phases 0–5). |
 | [`backlog.md`](backlog.md) | Live backlog: every gap in priority order. Source of truth for "what's missing". |
 | [`gap-ledger.md`](gap-ledger.md) | Honest ledger of asked-vs-built, plus dated re-audits. |
-| [`audits/2026-10-20-logical-flow-review.md`](audits/2026-10-20-logical-flow-review.md) | Latest audit: logical review of every flow (36 P0 · ~100 P1 · 14 P2). |
+| [`audits/2026-11-04-alignment.md`](audits/2026-11-04-alignment.md) | Latest audit: docs-vs-code alignment (P0/P1 fix pass logged, counts corrected). |
+| [`audits/2026-10-20-logical-flow-review.md`](audits/2026-10-20-logical-flow-review.md) | Earlier audit: logical review of every flow (36 P0 · ~100 P1 · 14 P2 — largely fixed since, see 2026-11-04). |
 | [`audits/2026-10-20-consolidation.md`](audits/2026-10-20-consolidation.md) | Earlier audit: app-vs-docs gaps and code missed by docs, with evidence. |
 
 ## Build, ship, launch
@@ -68,4 +70,4 @@ is covered by this file plus code comments until it earns its own doc.
 | `app/scripts/analyze/` (device backup → answer-quality report) | analyze README, app/src/dev/quality README |
 | `app/src/dev/quality/` (answer checks, hard-question bench, Quality Lab) | app/src/dev/quality README, app/scripts/eval README |
 | `server/src/` + `server/migrations/` + `server/tests/` | server/README, server/API_CONTRACT.md, backend plan |
-| `website/src/` (home, privacy policy, SEO routes) | website/README, marketing §5–7 |
+| `website/src/` (home, privacy policy, blog, changelog, waitlist form, SEO routes) | website/README, marketing §5–7 |

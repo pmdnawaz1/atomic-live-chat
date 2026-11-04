@@ -17,7 +17,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     },
     {
       url: absoluteUrl("/blog/"),
-      lastModified: new Date(`${posts[0]?.isoDate ?? site.privacyUpdated}T00:00:00Z`),
+      lastModified: new Date(`${posts[posts.length - 1]?.isoDate ?? site.privacyUpdated}T00:00:00Z`),
       changeFrequency: "weekly",
       priority: 0.8,
     },

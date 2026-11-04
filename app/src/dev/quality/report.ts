@@ -50,6 +50,7 @@ export function analyzeTurn(turn: ConversationTurn, expect?: QualityExpect): Ana
     reply: turn.reply,
     context,
     citationCount: turn.citations.length,
+    allowsExample: /mountain|everest/i.test(turn.question),
     web: turn.citations.length > 0,
     expect: expect ?? inferExpect(turn.question),
   });

@@ -40,6 +40,40 @@ function threads(): ChatThread[] {
   ];
 }
 
+function mountainThread(): ChatThread[] {
+  const nodes: ChatThread['nodes'] = {
+    u1: {
+      id: 'u1',
+      parentId: null,
+      childIds: ['a1'],
+      role: 'user',
+      content: 'How was Mount Everest formed?',
+      createdAt: 1,
+    },
+    a1: {
+      id: 'a1',
+      parentId: 'u1',
+      childIds: [],
+      role: 'assistant',
+      content: 'Mount Everest formed when tectonic plates collided over millions of years.',
+      createdAt: 2,
+    },
+  };
+  return [
+    {
+      id: 't1',
+      title: 'Everest',
+      personaId: 'general',
+      modelId: 'lfm',
+      nodes,
+      rootIds: ['u1'],
+      activeLeafId: 'a1',
+      createdAt: 1,
+      updatedAt: 2,
+    },
+  ];
+}
+
 describe('buildReport', () => {
   it('groups failures and points at the file to change', () => {
     const report = buildReport(analyzeTurns(extractTurns(threads())));
@@ -58,6 +92,12 @@ describe('buildReport', () => {
     expect(suggestion.question).toContain('weather');
     expect(suggestion.web).toBe(true);
     expect(suggestion.expect.intent?.length).toBeGreaterThan(0);
+  });
+
+  it('allows the format example for mountain questions (harness parity)', () => {
+    const report = buildReport(analyzeTurns(extractTurns(mountainThread())));
+    expect(report.turns).toBe(1);
+    expect(report.findings.find((f) => f.check === 'no example copied')).toBeUndefined();
   });
 
   it('renders a markdown report', () => {

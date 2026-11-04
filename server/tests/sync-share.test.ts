@@ -211,6 +211,14 @@ describe("sync: settings upsert and pull-by-cursor", () => {
 
 describe("sync: threads LWW convergence and tombstones", () => {
   it("newer edits win, deletes propagate, and stale writes stay lost", async () => {
+    // Relative dates (F7): the fixed 2026-09-20 stamps aged past the 30-day
+    // tombstone retention, so the pull assertion below started failing.
+    const hour = 3_600_000;
+    const t0 = Date.now();
+    const v1 = new Date(t0 - 3 * hour).toISOString();
+    const staleTime = new Date(t0 - 4 * hour).toISOString();
+    const delTime = new Date(t0 - 2 * hour).toISOString();
+    const resTime = new Date(t0 - 2 * hour - 1_800_000).toISOString();
     await withApp(async (app) => {
       const { accessToken } = await register(app);
       const headers = authHeaders(accessToken);
@@ -224,7 +232,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
             {
               id: "t1",
               payload: { title: "v1", messages: [] },
-              updatedAt: "2026-09-20T10:00:00.000Z",
+              updatedAt: v1,
               deletedAt: null,
             },
           ],
@@ -232,7 +240,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
       });
       expect(push.statusCode).toBe(200);
       expect((push.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T10:00:00.000Z", applied: true },
+        { id: "t1", updatedAt: v1, applied: true },
       ]);
 
       // Older concurrent edit loses.
@@ -245,13 +253,13 @@ describe("sync: threads LWW convergence and tombstones", () => {
             {
               id: "t1",
               payload: { title: "stale-edit" },
-              updatedAt: "2026-09-20T09:00:00.000Z",
+              updatedAt: staleTime,
             },
           ],
         },
       });
       expect((stale.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T10:00:00.000Z", applied: false },
+        { id: "t1", updatedAt: v1, applied: false },
       ]);
 
       // Delete wins once it is the newest write.
@@ -264,14 +272,14 @@ describe("sync: threads LWW convergence and tombstones", () => {
             {
               id: "t1",
               payload: { title: "v1", messages: [] },
-              updatedAt: "2026-09-20T11:00:00.000Z",
-              deletedAt: "2026-09-20T11:00:00.000Z",
+              updatedAt: delTime,
+              deletedAt: delTime,
             },
           ],
         },
       });
       expect((del.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T11:00:00.000Z", applied: true },
+        { id: "t1", updatedAt: delTime, applied: true },
       ]);
 
       // A resurrect attempt with an older timestamp stays lost.
@@ -284,14 +292,14 @@ describe("sync: threads LWW convergence and tombstones", () => {
             {
               id: "t1",
               payload: { title: "back-from-the-dead" },
-              updatedAt: "2026-09-20T10:30:00.000Z",
+              updatedAt: resTime,
               deletedAt: null,
             },
           ],
         },
       });
       expect((resurrect.json() as { results: unknown[] }).results).toEqual([
-        { id: "t1", updatedAt: "2026-09-20T11:00:00.000Z", applied: false },
+        { id: "t1", updatedAt: delTime, applied: false },
       ]);
 
       const pull = await app.inject({
@@ -306,7 +314,7 @@ describe("sync: threads LWW convergence and tombstones", () => {
       ).threads;
       expect(threads).toHaveLength(1);
       expect(threads[0]?.id).toBe("t1");
-      expect(threads[0]?.deletedAt).toBe("2026-09-20T11:00:00.000Z");
+      expect(threads[0]?.deletedAt).toBe(delTime);
     });
   });
 

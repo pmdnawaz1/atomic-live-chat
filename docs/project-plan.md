@@ -57,7 +57,7 @@ infra for us to run). Users can optionally add their own Brave Search or
 Tavily API key in Settings for higher-quality/more-reliable results — that
 call still goes device → provider directly, never through us. The only data
 that ever touches our own backend is account/user data (registration, sync
-settings) — never chat content or search traffic.
+settings) — never search traffic. When signed in, threads/settings/memory sync to the accounts server (see the backend plan).
 
 **Models are never committed to git.** GGUF/.pte weights are hundreds of MB
 to a few GB — wrong for a repo. Instead the app ships a `models.json`
@@ -79,9 +79,9 @@ controls.
 | Local inference | `react-native-executorch` | Primary engine; declarative `useLLM` hook, Core ML/XNNPACK/QNN backends |
 | Local inference (fallback) | `llama.rn` (llama.cpp) | Broadest GGUF model compatibility |
 | In-app browser | `react-native-webview` | Full custom tab UI instead of shelling out to Safari/Chrome |
-| Content extraction | Mozilla Readability (ported, runs in a hidden WebView/JS context) | Turn raw HTML into clean text for the model's context window |
+| Content extraction | Pragmatic strip-tags extraction over direct device fetch (not a Readability port; no WebView) | Turn raw HTML into clean text for the model's context window |
 | Local storage | MMKV (chat history/settings) + SQLite via op-sqlite (memory pipeline) + filesystem (model weights) | Fast KV store + queryable memory log + raw file storage for large binaries |
-| Search providers | Client-side search, called directly from the phone — no backend of ours in the loop. Default: keyless DuckDuckGo HTML lookup done on-device (automatic Bing fallback when DuckDuckGo fails). Optional: user pastes their own Brave Search / Tavily API key in Settings for better quality/reliability | Zero server to run or pay for; we never proxy or see search traffic. The only thing that ever touches our own server is account/user data (registration, sync settings) — nothing content-related |
+| Search providers | Client-side search, called directly from the phone — no backend of ours in the loop. Default: keyless DuckDuckGo HTML lookup done on-device (automatic Bing fallback when DuckDuckGo fails). Optional: user pastes their own Brave Search / Tavily API key in Settings for better quality/reliability | Zero server to run or pay for; we never proxy or see search traffic. When signed in, threads/settings/memory sync to our accounts server (see the backend plan); search traffic never touches it |
 
 ---
 
@@ -95,7 +95,7 @@ controls.
 3. **Grounded answers (RAG-lite)** — orchestrator decides when a question likely needs fresh data (news, prices, current events, "latest version of X", etc.), fetches + extracts + summarizes with the local model, and cites sources.
 4. **Model manager** — browse catalog, see size/RAM requirement/use-case tags, download with progress + checksum verification, switch active model per chat or per persona, delete to free space.
 5. **Personas / use-case modes** — rather than one dedicated fine-tune per domain (health vs psychology vs grammar), use a strong general instruct model + curated system prompts and RAG behavior per mode. Simpler, and avoids juggling 6+ separate models on a phone.
-6. **Offline mode** — chat works fully offline with whatever model is downloaded; the browser/search features simply gray out without connectivity.
+6. **Offline mode** — chat works fully offline with whatever model is downloaded; the browser stays usable with an offline banner while search serves labeled stale cache or pauses.
 7. **Privacy** — no account required for local-only chat; web search calls only go out when the user explicitly triggers a search or grounded answer.
 
 ---
@@ -162,13 +162,13 @@ fallback path if they want something outside this list.
 ## 6. Milestones
 
 1. ~~**Scaffold**~~ — Expo TS app, TypeScript, navigation, base screens. **Done.**
-2. ~~**Chat core**~~ — message store, streaming UI, `useAssistant` hook wired to `react-native-executorch` with the 3-model catalog. **Done** (untested on a real device/simulator yet — see Status below).
+2. ~~**Chat core**~~ — message store, streaming UI, `useBuiltinAssistant` hook wired to `react-native-executorch` with the 3-model catalog. **Done** (untested on a real device/simulator yet — see Status below).
 3. **Model manager** — catalog/picker UI, download progress banner with pause/resume/cancel, storage/free-space UI, on-device badges, delete-to-free-space, custom GGUF registration. **Done** except true background-download resilience (ExecuTorch's foreground downloader only — see backlog #14).
 4. ~~**In-app browser**~~ — multi-tab WebView + address bar + back/forward/reload + send-tab-to-chat. **Done.**
 5. **Search + RAG** — DuckDuckGo (keyless) + Brave/Tavily (user key) providers, page-fetch + readability extraction, grounded-answer prompt assembly with citations. **Done**, needs real-device validation (DuckDuckGo HTML scraping is inherently fragile — see README).
-6. ~~**Personas**~~ — general / health / psychological / philosophy / grammar system prompts + settings switcher. **Done.**
+6. ~~**Personas**~~ — general / health / psychological / philosophy / grammar / study / code / translator system prompts + settings switcher. **Done.**
 7. ~~**Polish pass** (ChatGPT/Claude-grade UX)~~ — chat history drawer (search,
-   swipe-to-delete), suggested-prompt chips on empty chat, message actions
+   long-press delete), suggested-prompt chips on empty chat, message actions
    (copy / edit & resend / regenerate / delete-from-here), stop-generating,
    markdown rendering with copyable code blocks, haptics throughout, full
    dark-mode theming across every screen. **Done**, see Status below for the
@@ -180,7 +180,7 @@ fallback path if they want something outside this list.
     write-back) on one SQLite file (op-sqlite + FTS5, vec0-or-fallback
     vectors), four caches, fact extraction, Memory screen, searching /
     reading / answering status, offline stale fallback. **Done** in
-    `app/src/memory` (~84 jest tests there, ~200 across the app); needs the
+    `app/src/memory` (51 jest suites / ~485 tests app-wide, verified 2026-11-04); needs the
     same first-device run as everything above, plus low-end latency timing
     and the EmbeddingGemma upgrade (hashing embedder today). Phase-5
     "background jobs while charging" is still open (no background-task
@@ -212,7 +212,7 @@ will surface — worth extra attention on first run.
 ## 7. Decisions Locked
 
 - **Model catalog:** LFM2.5 1.2B (default), Gemma 4 e2b (writing/grammar), Phi-4-mini 3.8B (reasoning/philosophy/psychology). See §4.
-- **Search:** no backend of ours in the loop at all. Default is a keyless, on-device DuckDuckGo HTML lookup; users may optionally add their own Brave/Tavily key in Settings. Our server (when it exists) only ever holds account/user data — never chat content or search traffic.
+- **Search:** no backend of ours in the loop at all. Default is a keyless, on-device DuckDuckGo HTML lookup; users may optionally add their own Brave/Tavily key in Settings. Our accounts server holds synced threads/settings/memory when signed in — never search traffic.
 
 ## 8. Open Questions
 

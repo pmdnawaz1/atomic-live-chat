@@ -207,7 +207,7 @@ async function chat(system, user, temperature, maxTokens) {
 // so the harness and the phone's Quality Lab grade answers identically.
 let gradeAnswer = () => ({ score: 0, checks: [], failed: [], intents: {} });
 
-function grade(c, reply, context, mem) {
+function grade(c, reply, context, mem, sourceCount = 0) {
   const recalled = mem
     ? (mem.pinned.length ?? 0) + (mem.plan.facts.length ?? 0) + (mem.plan.memories.length ?? 0)
     : undefined;
@@ -215,7 +215,7 @@ function grade(c, reply, context, mem) {
     question: c.question,
     reply,
     context,
-    citationCount: c.web ? Number.MAX_SAFE_INTEGER : 0,
+    citationCount: sourceCount,
     web: !!c.web,
     expect: c.expect,
     recalled,
@@ -287,7 +287,8 @@ async function main() {
     for (let r = 0; r < runs; r++) {
       const out = await chat(persona.systemPrompt, prompt, temperature, maxTokens);
       const reply = postProcess(out.text);
-      const g = grade(c, reply, fixture?.contextBlock ?? '', mem);
+      const sourceCount = c.web ? (fixture?.results?.length ?? 0) : 0;
+      const g = grade(c, reply, fixture?.contextBlock ?? '', mem, sourceCount);
       rows.push({ c, run: r + 1, reply, raw: out.text, ...out, ...g, prompt, temperature });
       const bad = g.checks.filter((x) => !x.pass).map((x) => x.name);
       const memInfo = mem

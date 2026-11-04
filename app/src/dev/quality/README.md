@@ -55,12 +55,14 @@ node scripts/analyze/run.mjs backup.json --json    # machine-readable
 node scripts/analyze/run.mjs backup.json --cases   # eval cases to add
 ```
 
-The script and the screen run the _same_ checks, so both agree.
+The script and the screen run the _same_ checks, so both agree (modulo two harness-only grading inputs — see eval README, backlog F6).
 
 ## How a turn is graded
 
 `answerChecks.ts` holds every check; each one is a rule over the answer
 text, so a regression is a named failure rather than a vague "worse":
+
+Selected checks (see `gradeAnswer` for the full list):
 
 | check                                  | what it catches                                        |
 | -------------------------------------- | ------------------------------------------------------ |
@@ -84,9 +86,11 @@ The checks are shared with the desktop harness (`scripts/eval/run.mjs`), so
 
 | File                   | What it is                                                         |
 | ---------------------- | ------------------------------------------------------------------ |
-| `answerChecks.ts`      | The checks + the intent taxonomy.                                  |
+| `answerChecks.ts`      | The checks.                                                        |
 | `turns.ts`             | Turns out of a conversation tree (active vs regenerated branches). |
 | `issues.ts`            | Which file owns each failed check, and what to change there.       |
 | `report.ts`            | Report, markdown, suggested eval cases.                            |
 | `hardCases.ts`         | The hard-question bench with the correct answer for each.          |
+| `types.ts`             | Intent taxonomy (`IntentTag`/`INTENT_TAGS`).                       |
+| `index.ts`             | Public exports.                                                    |
 | `QualityLabScreen.tsx` | The debug screen.                                                  |
