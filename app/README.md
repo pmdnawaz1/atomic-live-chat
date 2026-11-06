@@ -18,9 +18,8 @@ the full architecture and rationale.
   provider, never through a backend of ours
 - Zustand + MMKV for local state/persistence (chats, settings all
   stay on-device), encrypted at rest with a key held in the OS keychain/
-  keystore (`expo-secure-store`) — not just an on-device promise, an
-  encrypted-on-device one. Provider API keys live in SecureStore directly
-  (`src/store/apiKeys`), never in the MMKV blob
+  keystore (`expo-secure-store`). Provider API keys live in SecureStore
+  directly (`src/store/apiKeys`), never in the MMKV blob
 - `src/memory`: per-message pipeline (rewrite → classify → retrieve →
   budgeted context → stream → background write-back) on one SQLite file
   via `@op-engineering/op-sqlite`, with FTS5 + vector hybrid recall and
@@ -106,8 +105,7 @@ turn, embed it, extract facts + graph triplets, roll the summary, enforce caps).
   "Cached results"; dim mismatch → keyword-only recall.
 - Performance budgets live in `src/memory/budgets.test.ts` (recall over
   1000 chunks, 50-turn context build, 100-text batch embed). They guard
-  against regressions on CI — first-device-run work still includes timing
-  the pipeline on the weakest supported phone.
+  against regressions on CI.
 
 ## Running
 
@@ -145,8 +143,8 @@ npx expo start
 # 3. In another terminal, let the device reach Metro over USB
 adb -s <serial> reverse tcp:8081 tcp:8081
 
-# 4. Launch the installed dev-client build (package id com.personalsmartai.app)
-adb -s <serial> shell monkey -p com.personalsmartai.app -c android.intent.category.LAUNCHER 1
+# 4. Launch the installed build (package id com.personalsmartai.app)
+adb -s <serial> shell am start -n com.personalsmartai.app/.MainActivity
 ```
 
 Notes:
@@ -169,22 +167,63 @@ of MB) download from Hugging Face directly to the device and are cached —
 there's a progress banner while that happens. No model weights are ever
 committed to this repo.
 
-New native dependencies (`llama.rn`, `expo-document-picker`, `expo-print`,
-`expo-sharing`, `expo-notifications`, `expo-network`, `@shopify/flash-list`)
-had their versions estimated without a registry check — on a real machine run
-`npx expo install --fix` after install and let CI (`typecheck`, `lint`,
-`jest`) confirm the tree.
-
 ## Building APKs
 
-See [docs/android-build.md](../docs/android-build.md): toolchain setup under
-`.toolchain/`, `expo prebuild`, then `gradle assembleDebug` /
-`assembleRelease`. Keep the `react-native-executorch` block in
-`package.json` as committed (`backends: [xnnpack]`, `features: [llm]`,
-`libs: [opencv, phonemis]`) — the legacy C++ compiles TTS/vision sources
-unconditionally, so the libs must stay enabled. After `prebuild --clean`,
-re-apply the release `signingConfigs` block in `android/app/build.gradle`
-(generated file, gitignored) per the build doc.
+Debug APK — for device testing. Signed automatically with the debug key
+and installable directly, but it loads its JS from Metro, so Metro must
+be running and reachable (`adb reverse`, see above):
+
+```sh
+cd app
+npx expo prebuild --platform android   # generates android/ (gitignored); rerun after native dependency changes
+cd android
+./gradlew assembleDebug --max-workers=1 -x lint   # gradlew.bat on Windows
+# → app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Release APK — standalone, JS bundled at build time, no Metro needed.
+`android/` is generated, so step 2 must be re-applied after every
+`prebuild --clean`:
+
+1. Generate a keystore once (keep it OUT of git):
+   ```sh
+   keytool -genkeypair -keystore <path>/release.keystore -alias personalsmartai \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. In `android/app/build.gradle`, add a `release` block under
+   `signingConfigs` reading the keystore path + passwords from Gradle
+   properties, and point the `release` build type at
+   `signingConfigs.release`. (Property names and exact form are in
+   [docs/android-build.md](../docs/android-build.md).)
+3. Build and verify:
+   ```sh
+   cd app/android
+   ./gradlew assembleRelease --max-workers=1 -x lint   # gradlew.bat on Windows
+   # → app/build/outputs/apk/release/app-release.apk
+   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+   aapt dump badging app/build/outputs/apk/release/app-release.apk | grep native-code
+   ```
+
+Build notes:
+
+- `--max-workers=1`: the C++ compile (ExecuTorch, Reanimated, codegen)
+  exhausts 16 GB RAM with more workers (`LLVM ERROR: out of memory`).
+  Raise it only with headroom to spare.
+- On Windows, keep `GRADLE_USER_HOME` short (e.g. `D:\gh`): deep cache
+  paths break the native build (`ninja: Filename longer than 260
+characters`). If you move it, delete stale `**/.cxx` dirs so CMake
+  reconfigures with the new paths.
+- `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a` builds
+  arm64-only (faster; matches most test devices). Drop it for universal
+  APKs.
+- Keep the `react-native-executorch` block in `package.json` as
+  committed (`backends: [xnnpack]`, `features: [llm]`, `libs: [opencv,
+phonemis]`) — the legacy C++ compiles TTS/vision sources
+  unconditionally, so the libs must stay enabled.
+- Play Store uploads need an AAB (`bundleRelease`), not an APK — same
+  signing config; see [docs/android-build.md](../docs/android-build.md)
+  for the toolchain setup, proxy config, bundle, and troubleshooting.
 
 ## Notes
 
@@ -198,12 +237,11 @@ re-apply the release `signingConfigs` block in `android/app/build.gradle`
   `babel-preset-expo` auto-detects `react-native-worklets` and injects its
   Babel plugin itself — do **not** also add `react-native-worklets/plugin` to
   `babel.config.js` manually, it'll run twice.
-- Reanimated 4.6+ wants `react-native-worklets@0.12.x`, but Expo SDK 57's
-  `expo-modules-core` pins worklets to `^0.10.0`. We're on
-  `react-native-reanimated@4.5.1` + `react-native-worklets@0.10.1`, which
-  satisfies both that and `react-native-executorch`'s
-  `>=0.10.0 <0.13.0` peer range. Don't bump reanimated past the 4.5.x line
-  without also checking expo-modules-core's worklets peer range.
+- `react-native-reanimated@4.5.1` + `react-native-worklets@0.10.1`:
+  the 0.10.x line is the only one satisfying all three peer ranges
+  (reanimated wants `0.10.x`, `expo-modules-core` caps at `^0.10.0`,
+  `react-native-executorch` wants `>=0.10.0 <0.13.0`). Check all three
+  before bumping any of them.
 - `package.json` has a `"react-native-executorch": { "backends": ["xnnpack"], "features": ["llm"] }`
   block. Without it, `react-native-executorch`'s postinstall step downloads
   native binaries for _every_ backend (CoreML, MLX, Vulkan) and _every_

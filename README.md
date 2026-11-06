@@ -26,7 +26,15 @@ for the full architecture and rationale.
 
 ## Android APKs
 
-Debug and release APKs build locally — full instructions (toolchain, signing,
-troubleshooting) are in [docs/android-build.md](docs/android-build.md).
-Outputs land in `app/android/app/build/outputs/apk/{debug,release}/`
-(`android/` is generated and gitignored).
+```sh
+cd app
+npx expo prebuild --platform android   # generates android/ (gitignored)
+cd android
+./gradlew assembleDebug --max-workers=1 -x lint    # → app/build/outputs/apk/debug/app-debug.apk; needs Metro over `adb reverse`
+./gradlew assembleRelease --max-workers=1 -x lint  # → app/build/outputs/apk/release/app-release.apk; standalone, but needs release signing first
+```
+
+Release signing (keystore + `signingConfigs` in the generated
+`android/app/build.gradle`), toolchain setup, AAB, and troubleshooting:
+[docs/android-build.md](docs/android-build.md). Fuller version with
+Windows notes: `app/README.md`.
