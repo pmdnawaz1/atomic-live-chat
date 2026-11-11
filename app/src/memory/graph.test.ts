@@ -1,7 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 import { openTestDriver } from './__testutil__/betterSqlite3Driver';
 import { MemoryDb } from './store';
-import { extractAndStoreGraph, extractEntities, extractTriplets, planMultiHopQuery } from './graph';
+import {
+  extractAndStoreGraph,
+  extractEntities,
+  extractTriplets,
+  planMultiHopQuery,
+  retrieveGraphEvidence,
+} from './graph';
 import { recallGraphAugmentedMemories } from './recall';
 import { HashEmbedder } from './embed';
 import { planTurn, writeBackTurn } from './pipeline';
@@ -147,6 +153,68 @@ describe('Multi-Hop Query Planning and Graph-Augmented Recall (Thinking & Focus)
     expect(recallResult.plan).toBeDefined();
     expect(recallResult.tripletContext.length).toBeGreaterThan(0);
     expect(recallResult.chunks.length).toBeGreaterThan(0);
+    db.close();
+  });
+});
+
+describe('Multi-hop traversal and relation phrases', () => {
+  it('walks a two-hop chain the single neighborhood would miss', () => {
+    const db = openDb();
+    db.insertTriplet('Alice', 'knows', 'Bob', null, 100);
+    db.insertTriplet('Bob', 'lives in', 'Tokyo', null, 100);
+    const evidence = retrieveGraphEvidence(
+      db,
+      {
+        originalQuery: 'Where does a friend of Alice live?',
+        seedEntities: ['Alice'],
+        hops: [
+          { seedEntity: 'Alice', hopNumber: 1 },
+          { seedEntity: 'Bob', hopNumber: 2 },
+        ],
+      },
+      10
+    );
+    const pairs = evidence.triplets.map((t) => `${t.subject}|${t.predicate}|${t.object}`);
+    expect(pairs).toContain('alice|knows|bob');
+    expect(pairs).toContain('bob|lives in|tokyo');
+    db.close();
+  });
+
+  it('ranks relation-phrase matches first without dropping the rest', () => {
+    const db = openDb();
+    db.insertTriplet('Curie', 'discovered', 'Radium', null, 100);
+    db.insertTriplet('Curie', 'won', 'Nobel Prize', null, 200);
+    const evidence = retrieveGraphEvidence(
+      db,
+      {
+        originalQuery: 'What did Curie win?',
+        seedEntities: ['Curie'],
+        hops: [{ seedEntity: 'Curie', relationPhrase: 'won', hopNumber: 1 }],
+      },
+      10
+    );
+    expect(evidence.triplets).toHaveLength(2);
+    expect(evidence.triplets[0]).toMatchObject({ predicate: 'won' });
+    db.close();
+  });
+});
+
+describe('Graph-augmented recall keeps graph-linked chunks', () => {
+  it('appends novel graph chunks beyond the base budget', async () => {
+    const db = openDb(8);
+    const embedder = new HashEmbedder(8);
+    const first = db.addChunk('turn', 'Albert Einstein developed relativity theory.', null, 100);
+    const second = db.addChunk('turn', 'Albert Einstein was born in Ulm.', null, 101);
+    extractAndStoreGraph(db, 'Albert Einstein developed relativity theory.', 1, first, 100);
+    extractAndStoreGraph(db, 'Albert Einstein was born in Ulm.', 2, second, 101);
+    const out = await recallGraphAugmentedMemories(db, embedder, {
+      query: 'Who developed relativity theory, Albert Einstein?',
+      limit: 1,
+    });
+    // Base budget holds the best keyword match; the graph-linked chunk rides along.
+    expect(out.chunks.map((c) => c.id).sort((a, b) => a - b)).toEqual(
+      [first, second].sort((a, b) => a - b)
+    );
     db.close();
   });
 });

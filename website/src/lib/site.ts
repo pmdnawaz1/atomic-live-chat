@@ -13,7 +13,7 @@ export const site = {
   description:
     "Personal Smart AI is a ChatGPT-style assistant that runs on your Android phone. It works offline, looks things up on the web when you ask, and keeps your chats encrypted on your device. No account, no ads, no analytics.",
   /** Shown on the privacy policy. Bump whenever the policy text changes. */
-  privacyUpdated: "2026-10-07",
+  privacyUpdated: "2026-10-20",
 } as const;
 
 export function absoluteUrl(path = "/"): string {

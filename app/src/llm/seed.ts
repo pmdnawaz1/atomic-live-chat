@@ -1,15 +1,21 @@
 import { ChatThread, MessageNode } from '../types';
-import { SeedMessage } from './useAssistant';
+import type { SeedMessage } from './useAssistant';
 import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
 import { fitPathToBudget, getPath } from '../store/messageTree';
+import { CHARS_PER_TOKEN, REPLY_RESERVE_TOKENS } from './generation';
 
-/** Chars of context reserved for the reply (and any RAG injection). */
-const SEED_RESERVE_CHARS = 1536;
-
-/** Max seed chars for a thread's model (~4 chars/token, minus reserve). */
-function seedBudgetChars(thread: ChatThread): number {
+/**
+ * Max seed chars for a thread's model. Uses the same chars/token rate and
+ * reply reserve as the engine's own budgeting (generation.ts) — when the
+ * seeder assumed a cheaper rate than the engine, seeds could still overflow
+ * the KV cache the engine enforces.
+ */
+export function seedBudgetChars(thread: ChatThread): number {
   const model = getModelById(thread.modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
-  return Math.max(1024, model.practicalContextTokens * 4 - SEED_RESERVE_CHARS);
+  return Math.max(
+    1024,
+    Math.floor((model.practicalContextTokens - REPLY_RESERVE_TOKENS) * CHARS_PER_TOKEN)
+  );
 }
 
 /**

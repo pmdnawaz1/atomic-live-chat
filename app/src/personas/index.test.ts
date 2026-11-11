@@ -3,6 +3,8 @@ import {
   DEFAULT_PERSONA_ID,
   MAX_PERSONA_SYSTEM_PROMPT_CHARS,
   PERSONAS,
+  expandSlashCommand,
+  getSlashCommandProblem,
   isPersonaId,
 } from './index';
 import type { PersonaId } from '../types';
@@ -30,6 +32,8 @@ describe('personas catalog', () => {
       expect(persona.description.trim().length).toBeGreaterThan(0);
       expect(persona.icon.trim().length).toBeGreaterThan(0);
       expect(typeof persona.prefersGrounding).toBe('boolean');
+      // Search mode is on by default for every convo; the globe toggle opts out.
+      expect(persona.prefersGrounding).toBe(true);
       // Full prompt (persona + house style) must fit small context windows.
       expect(persona.systemPrompt.length).toBeGreaterThan(0);
       expect(persona.systemPrompt.length).toBeLessThanOrEqual(MAX_PERSONA_SYSTEM_PROMPT_CHARS);
@@ -52,5 +56,26 @@ describe('personas catalog', () => {
     for (const bad of ['not-a-persona', '', 'toString', 'General', null, undefined, 42, {}]) {
       expect(isPersonaId(bad)).toBe(false);
     }
+  });
+});
+
+describe('slash commands', () => {
+  it('expands a known command with args', () => {
+    expect(expandSlashCommand('/tldr some long text')).toContain('some long text');
+  });
+
+  it('flags bare and unknown commands instead of sending them literally', () => {
+    expect(getSlashCommandProblem('/summarize')).toMatchObject({ kind: 'missing-args' });
+    expect(getSlashCommandProblem('/summarize   ')?.hint).toContain('Usage:');
+    expect(getSlashCommandProblem('/frobnicate hello')).toMatchObject({
+      kind: 'unknown-command',
+    });
+    expect(getSlashCommandProblem('/frobnicate hello')?.hint).toContain('/summarize');
+  });
+
+  it('accepts ordinary text and complete commands', () => {
+    expect(getSlashCommandProblem('hello there')).toBeNull();
+    expect(getSlashCommandProblem('/summarize this article')).toBeNull();
+    expect(getSlashCommandProblem('  /tldr spaced  ')).toBeNull();
   });
 });

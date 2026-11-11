@@ -11,6 +11,7 @@ import {
   ttlForQuery,
 } from './caches';
 import { HashEmbedder, cachedEmbed, cachedEmbedMany, createEmbedder, embedCacheKey } from './embed';
+import { searchKey } from './hash';
 import { cosineSim } from './vectors';
 import { SearchResult } from '../types';
 
@@ -144,6 +145,55 @@ describe('cachedProviderSearch', () => {
       now: (LONG_TTL_S + 1) * 1000,
     });
     expect(fallback).toMatchObject({ cached: true, stale: true });
+    db.close();
+  });
+
+  it('evicts a corrupt fresh row and refetches', async () => {
+    const db = openDb();
+    db.putSearchCache(searchKey('q'), 'q', 'not-json{{{', LONG_TTL_S, 1000);
+    let calls = 0;
+    const out = await cachedProviderSearch({
+      db,
+      query: 'q',
+      intent: 'chat',
+      search: async () => {
+        calls += 1;
+        return RESULTS;
+      },
+      now: 2000,
+    });
+    expect(calls).toBe(1);
+    expect(out).toMatchObject({ cached: false, stale: false });
+    expect(out.results).toEqual(RESULTS);
+    db.close();
+  });
+
+  it('treats corrupt stale rows as a miss', async () => {
+    const db = openDb();
+    db.putSearchCache(searchKey('offline q'), 'offline q', '{"a":1}', SHORT_TTL_S, 0);
+    db.putSearchCache(searchKey('net q'), 'net q', 'not-json{{{', SHORT_TTL_S, 0);
+    const after = (SHORT_TTL_S + 1) * 1000;
+    await expect(
+      cachedProviderSearch({
+        db,
+        query: 'offline q',
+        intent: 'web_search',
+        search: async () => RESULTS,
+        offline: true,
+        now: after,
+      })
+    ).rejects.toBeInstanceOf(OfflineNoCacheError);
+    await expect(
+      cachedProviderSearch({
+        db,
+        query: 'net q',
+        intent: 'web_search',
+        search: async () => {
+          throw new Error('network down');
+        },
+        now: after,
+      })
+    ).rejects.toThrow('network down');
     db.close();
   });
 });

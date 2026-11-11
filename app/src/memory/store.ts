@@ -14,7 +14,11 @@ import {
   DEFAULT_VECTOR_DIM,
   MAX_CHUNKS,
   MAX_EMBED_CACHE_ROWS,
+  MAX_ENTITIES,
+  MAX_ENTITY_LINKS,
+  MAX_MESSAGES_PER_SESSION,
   MAX_SEMANTIC_CACHE_ROWS,
+  MAX_TRIPLETS,
   SCHEMA_STATEMENTS,
   SCHEMA_VERSION,
   vecTableStatement,
@@ -220,7 +224,16 @@ export class MemoryDb {
       // width changed, in which case every stored vector is stale.
       if (this.getMeta('vec_dim') !== String(this.dim)) {
         this.driver.run(`DROP TABLE chunks_vec`);
-        this.driver.run(vecTableStatement(this.dim));
+        try {
+          this.driver.run(vecTableStatement(this.dim));
+        } catch {
+          // No vec0 module on this build: clear the stale fallback rows and
+          // use the BLOB path instead of throwing out of init().
+          this.driver.run(`DELETE FROM chunk_embeddings`);
+          this.setMeta('vec_dim', String(this.dim));
+          this.vec = false;
+          return;
+        }
         this.driver.run(`DELETE FROM chunk_embeddings`);
         this.setMeta('vec_dim', String(this.dim));
       }
@@ -292,9 +305,50 @@ export class MemoryDb {
     return row?.n ?? 0;
   }
 
+  /**
+   * Keeps the newest `keepLast` messages of a session, dropping older ones.
+   * The rolling summary holds aging turns, so the log stays bounded.
+   * Returns rows removed.
+   */
+  pruneMessages(sessionId: string, keepLast = MAX_MESSAGES_PER_SESSION): number {
+    const keep = Math.max(0, Math.floor(keepLast));
+    return this.driver.run(
+      `DELETE FROM messages WHERE session_id = ? AND id NOT IN (
+         SELECT id FROM messages WHERE session_id = ? ORDER BY id DESC LIMIT ?
+       )`,
+      [sessionId, sessionId, keep]
+    ).changes;
+  }
+
   deleteSession(sessionId: string): void {
+    // Chunks, facts and triplets point at message rows: remove the session's
+    // linked rows too (chunks go through deleteChunk so embeddings and graph
+    // links are cleared), otherwise they stay recallable after deletion.
+    const chunkIds = this.driver.all<IdRow>(
+      `SELECT id FROM chunks WHERE ref_id IN (SELECT id FROM messages WHERE session_id = ?)`,
+      [sessionId]
+    );
+    for (const c of chunkIds) this.deleteChunk(c.id);
+    this.driver.run(
+      `DELETE FROM facts WHERE source_msg IN (SELECT id FROM messages WHERE session_id = ?)`,
+      [sessionId]
+    );
+    this.driver.run(
+      `DELETE FROM triplets WHERE source_msg_id IN (SELECT id FROM messages WHERE session_id = ?)`,
+      [sessionId]
+    );
+    this.deleteOrphanEntities();
     this.driver.run(`DELETE FROM messages WHERE session_id = ?`, [sessionId]);
     this.driver.run(`DELETE FROM summaries WHERE session_id = ?`, [sessionId]);
+  }
+
+  /** Drops entities no triplet or chunk link references anymore. Returns rows removed. */
+  deleteOrphanEntities(): number {
+    return this.driver.run(
+      `DELETE FROM entities WHERE id NOT IN (SELECT subject_id FROM triplets)
+       AND id NOT IN (SELECT object_id FROM triplets)
+       AND id NOT IN (SELECT entity_id FROM entity_paragraphs)`
+    ).changes;
   }
 
   // ---- Rolling summaries ----
@@ -372,6 +426,7 @@ export class MemoryDb {
   deleteChunk(id: number): void {
     this.driver.run(`DELETE FROM chunks WHERE id = ?`, [id]); // FTS rows go via trigger
     this.driver.run(`DELETE FROM chunk_embeddings WHERE chunk_id = ?`, [id]);
+    this.driver.run(`DELETE FROM entity_paragraphs WHERE chunk_id = ?`, [id]);
     if (this.vec) this.driver.run(`DELETE FROM chunks_vec WHERE rowid = ?`, [id]);
   }
 
@@ -428,7 +483,10 @@ export class MemoryDb {
     }
     const rows = this.driver.all<ChunkVecRow>(`SELECT chunk_id, vec FROM chunk_embeddings`);
     return rows
-      .map((r) => ({ id: r.chunk_id, sim: cosineSim(vec, bytesToFloats(toBytes(r.vec))) }))
+      .map((r) => ({ id: r.chunk_id, bytes: toBytes(r.vec) }))
+      .filter((r) => r.bytes.byteLength === vec.length * 4)
+      .map((r) => ({ id: r.id, rowVec: bytesToFloats(r.bytes) }))
+      .map((r) => ({ id: r.id, sim: cosineSim(vec, r.rowVec) }))
       .sort((a, b) => b.sim - a.sim)
       .slice(0, k)
       .map((r) => r.id);
@@ -449,7 +507,10 @@ export class MemoryDb {
     now?: number;
   }): RecalledChunk[] {
     const limit = opts.limit ?? 5;
-    const overfetch = Math.max(limit * 4, 20);
+    // A kinds filter applies after fusion: filtered recall must consider every
+    // chunk, otherwise the slice under-fills whenever non-matching kinds win
+    // the overfetch window despite further matches existing.
+    const overfetch = opts.kinds ? Math.max(this.chunkCount(), limit) : Math.max(limit * 4, 20);
     const lists: string[][] = [];
     const fts = this.ftsSearch(opts.text, overfetch);
     if (fts.length > 0) lists.push(fts.map(String));
@@ -522,9 +583,24 @@ export class MemoryDb {
       .changes;
   }
 
+  /** Drops one corrupt web-search row so the next lookup refetches. Returns rows removed. */
+  deleteSearchCache(qhash: string): number {
+    return this.driver.run(`DELETE FROM search_cache WHERE qhash = ?`, [qhash]).changes;
+  }
+
   /** Deletes every cached web result. Returns rows removed. */
   clearSearchCache(): number {
     return this.driver.run(`DELETE FROM search_cache`).changes;
+  }
+
+  /** Deletes every cached embedding. Returns rows removed. */
+  clearEmbedCache(): number {
+    return this.driver.run(`DELETE FROM embed_cache`).changes;
+  }
+
+  /** Deletes every cached semantic reply. Returns rows removed. */
+  clearSemanticCache(): number {
+    return this.driver.run(`DELETE FROM semantic_cache`).changes;
   }
 
   /** Row counts for the memory screen. */
@@ -733,6 +809,50 @@ export class MemoryDb {
     return res.lastInsertRowid;
   }
 
+  /**
+   * Bounds the MRGraph tables: oldest-first caps on triplets, entities and
+   * links, plus dangling references left behind by the caps (triplets
+   * pointing at pruned entities, links pointing at pruned chunks/entities).
+   * Returns rows removed per table.
+   */
+  pruneGraph(opts: { maxEntities?: number; maxTriplets?: number; maxLinks?: number } = {}): {
+    entities: number;
+    triplets: number;
+    links: number;
+  } {
+    const maxEntities = Math.max(0, Math.floor(opts.maxEntities ?? MAX_ENTITIES));
+    const maxTriplets = Math.max(0, Math.floor(opts.maxTriplets ?? MAX_TRIPLETS));
+    const maxLinks = Math.max(0, Math.floor(opts.maxLinks ?? MAX_ENTITY_LINKS));
+    const triplets = this.driver.run(
+      `DELETE FROM triplets WHERE id NOT IN (
+         SELECT id FROM triplets ORDER BY ts DESC, id DESC LIMIT ?
+       )`,
+      [maxTriplets]
+    ).changes;
+    const entities = this.driver.run(
+      `DELETE FROM entities WHERE id NOT IN (
+         SELECT id FROM entities ORDER BY ts DESC, id DESC LIMIT ?
+       )`,
+      [maxEntities]
+    ).changes;
+    const danglingTriplets = this.driver.run(
+      `DELETE FROM triplets WHERE subject_id NOT IN (SELECT id FROM entities)
+       OR object_id NOT IN (SELECT id FROM entities)`
+    ).changes;
+    const links =
+      this.driver.run(
+        `DELETE FROM entity_paragraphs WHERE entity_id NOT IN (SELECT id FROM entities)
+         OR chunk_id NOT IN (SELECT id FROM chunks)`
+      ).changes +
+      this.driver.run(
+        `DELETE FROM entity_paragraphs WHERE rowid NOT IN (
+           SELECT rowid FROM entity_paragraphs ORDER BY rowid DESC LIMIT ?
+         )`,
+        [maxLinks]
+      ).changes;
+    return { entities, triplets: triplets + danglingTriplets, links };
+  }
+
   graphStats(): GraphStats {
     const count = (table: string): number =>
       firstRow<CountRow>(this.driver.all<CountRow>(`SELECT COUNT(*) AS n FROM ${table}`))?.n ?? 0;
@@ -805,6 +925,9 @@ export class MemoryDb {
     reply: string;
     now?: number;
   }): void {
+    // One row per normalized question: a repeat refreshes the reply instead
+    // of filling the cap with identical rows.
+    this.driver.run(`DELETE FROM semantic_cache WHERE qhash = ?`, [opts.qhash]);
     this.driver.run(
       `INSERT INTO semantic_cache(qhash, query, intent, embedding, reply, created) VALUES (?, ?, ?, ?, ?, ?)`,
       [
@@ -847,7 +970,9 @@ export class MemoryDb {
     );
     let best: SemanticHit | undefined;
     for (const r of rows) {
-      const sim = cosineSim(embedding, bytesToFloats(toBytes(r.embedding)));
+      const bytes = toBytes(r.embedding);
+      if (bytes.byteLength !== embedding.length * 4) continue; // stale-width row
+      const sim = cosineSim(embedding, bytesToFloats(bytes));
       if (sim >= threshold && (!best || sim > best.similarity)) {
         best = { reply: r.reply, query: r.query, similarity: sim };
       }

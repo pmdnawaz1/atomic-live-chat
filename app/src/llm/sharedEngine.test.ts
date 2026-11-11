@@ -18,13 +18,21 @@ class MockRunner {
   maxSeqLen = 2048;
   reply = 'ok';
   failNext = false;
+  failPrefillNext = false;
   constructor(public modelPath: string) {
     mockCreated.push(this);
   }
-  prefill = (prompt: string) => {
+  // Prototype method (not an arrow property) on purpose: it uses `this`, so
+  // detaching it from the runner throws — the regression test for the engine
+  // calling prefill with its receiver.
+  prefill(prompt: string) {
+    if (this.failPrefillNext) {
+      this.failPrefillNext = false;
+      throw new Error('prefill boom');
+    }
     this.prefilled.push(prompt);
     this.pos += Math.ceil(prompt.length / 4);
-  };
+  }
   generate = (_p: string, _c: unknown, onToken: (t: string) => void) => {
     if (this.failNext) {
       this.failNext = false;
@@ -157,6 +165,47 @@ describe('sharedEngine', () => {
     expect(mockCreated[0]!.prefilled[0]).toBe('system:A|user:earlier|assistant:yes|');
   });
 
+  it('runs an ephemeral turn without touching the live conversation', async () => {
+    await eng.acquireEngine(model('lfm'));
+    const history: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'q' },
+      { role: 'assistant', content: 'a' },
+    ];
+    await eng.switchConversation('lfm', 'a', history);
+    const out = await eng.runEphemeralTurn('lfm', 'SYS', 'classify me');
+    expect(out).toBe('ok');
+    // The next real turn reseeds the full history first — the ephemeral turn
+    // left no conversation marked current. (The mock's reset() clears its
+    // prefill log, so assert on order: without a reseed the first prefill
+    // would be the user turn alone.)
+    await eng.sendTurn(
+      'lfm',
+      'a',
+      () => history,
+      'next',
+      () => undefined
+    );
+    expect(mockCreated[0]!.prefilled[0]).toBe('system:S|user:q|assistant:a|');
+  });
+
+  it('clears the ephemeral conversation even when generation fails', async () => {
+    await eng.acquireEngine(model('lfm'));
+    const history: { role: 'system'; content: string }[] = [{ role: 'system', content: 'S' }];
+    await eng.switchConversation('lfm', 'a', history);
+    mockCreated[0]!.failNext = true;
+    await expect(eng.runEphemeralTurn('lfm', 'SYS', 'boom')).rejects.toThrow('boom');
+    // Still recoverable: the next turn reseeds instead of trusting bad state.
+    await eng.sendTurn(
+      'lfm',
+      'a',
+      () => history,
+      'next',
+      () => undefined
+    );
+    expect(mockCreated[0]!.prefilled[0]).toBe('system:S|');
+  });
+
   it('rolls history back when generation fails', async () => {
     await eng.acquireEngine(model('lfm'));
     await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
@@ -213,5 +262,79 @@ describe('sharedEngine', () => {
     expect(mockCreated).toHaveLength(2);
     expect(mockCreated[0]!.disposed).toBe(true);
     await expect(eng.switchConversation('lfm', 'a', [])).rejects.toThrow('Model is not loaded');
+  });
+
+  it('retries the reseed after a failed mid-turn reseed instead of generating in empty context', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'A' }]);
+    await eng.switchConversation('lfm', 'b', [{ role: 'system', content: 'B' }]);
+    const reseed = () => [
+      { role: 'system' as const, content: 'A' },
+      { role: 'user' as const, content: 'earlier' },
+    ];
+    mockCreated[0]!.failPrefillNext = true;
+    await expect(eng.sendTurn('lfm', 'a', reseed, 'next', () => undefined)).rejects.toThrow(
+      'prefill boom'
+    );
+    mockCreated[0]!.prefilled = [];
+    await eng.sendTurn('lfm', 'a', reseed, 'next', () => undefined);
+    // The failed reseed must not have marked 'a' current: the retry re-prefills it.
+    expect(mockCreated[0]!.prefilled[0]).toBe('system:A|user:earlier|');
+  });
+
+  it('strips eos embedded inside a token, not just exact-equality tokens', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'a<eos>b';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      (t) => tokens.push(t)
+    );
+    expect(reply).toBe('ab');
+    expect(tokens.join('')).toBe('ab');
+  });
+
+  it('strips eos split across two token callbacks', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'x<eo s>y';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      (t) => tokens.push(t)
+    );
+    // 'x<eo' + 's>y' completes the '<eos>' marker across the boundary: only x and y survive.
+    expect(reply).toBe('xy');
+    expect(tokens.join('')).toBe('xy');
+  });
+});
+
+describe('filterEosToken', () => {
+  const EOS = '<eos>';
+  it('passes plain tokens through untouched', () => {
+    expect(eng.filterEosToken('hello', EOS, '')).toEqual(['hello', '']);
+  });
+  it('drops an exact eos token', () => {
+    expect(eng.filterEosToken('<eos>', EOS, '')).toEqual(['', '']);
+  });
+  it('strips embedded eos occurrences', () => {
+    expect(eng.filterEosToken('a<eos>b', EOS, '')).toEqual(['ab', '']);
+  });
+  it('holds a trailing fragment that could start a split marker', () => {
+    expect(eng.filterEosToken('x<eo', EOS, '')).toEqual(['x', '<eo']);
+    // …and completes the filter when the rest arrives ('<eo'+'s>' is the marker; only 'y' survives).
+    expect(eng.filterEosToken('s>y', EOS, '<eo')).toEqual(['y', '']);
+  });
+  it('keeps a held fragment that never becomes eos', () => {
+    const [emit, held] = eng.filterEosToken('say <e', EOS, '');
+    expect([emit, held]).toEqual(['say ', '<e']);
+    expect(eng.filterEosToken('vening', EOS, held)).toEqual(['<evening', '']);
   });
 });

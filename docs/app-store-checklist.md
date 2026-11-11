@@ -70,14 +70,14 @@ This comprehensive checklist details the requirements and best practices for dev
 | Android target SDK 36+ | Set via Expo config (`app.json` → `expo.android.targetSdkVersion`) once we reach the build-config milestone. |
 | 64-bit native libs | Default for RN 0.86 + ExecuTorch/Hermes — no 32-bit-only native deps planned. |
 | Android App Bundle (.aab) | EAS Build (or Gradle `bundleRelease`) produces `.aab` for production submissions; no raw APK uploads. |
-| Crash/ANR thresholds | Keep native inference (ExecuTorch) work off the JS thread; add crash reporting before beta. |
+| Crash/ANR thresholds | Keep native inference (ExecuTorch) work off the JS thread; no crash-reporter SDK (the privacy policy promises none) — use Play Console Android vitals aggregates before beta. |
 | Latest Xcode / iOS target | Build via EAS/Xcode against the current iOS SDK at release time. |
 | 64-bit + Apple Silicon | Default for RN 0.86; no legacy 32-bit dependencies. |
 | No Bitcode | N/A — not used by current Xcode toolchains anyway. |
 | IPv6-only networks | All networking (search providers, model downloads) uses standard HTTPS/fetch — no hardcoded IPv4. |
-| Data Safety section / App Privacy labels | Because chat content, browsing, and search never touch our server (see project-plan.md §7), the declaration is short: only account/registration data (if/when accounts ship) is collected. Written up before submission. |
-| Privacy Policy URL | To be published and linked in-app (Settings) and in both consoles before submission. |
-| Account deletion (in-app + web) | If we ship accounts/sync (open question in project-plan.md §8), delete-account must exist in Settings *and* as a web URL from day one of that feature — not bolted on later. |
+| Data Safety section / App Privacy labels | Because chat content, browsing, and search never touch our server (see project-plan.md §7), the declaration is short: sync data as implemented (email, threads, settings, memory) plus search-query sharing — see the privacy policy; match it at submission. |
+| Privacy Policy URL | Implemented as a page (`website/src/app/privacy/page.tsx`); needs the real domain wired into `app/src/config.ts` and both consoles before submission. |
+| Account deletion (in-app + web) | Shipped: in-app Settings deletion + server `/delete-account` page. Verify both on the release build. |
 | Sensitive permissions | We don't plan to request Location/SMS/Call Log. Camera/mic only if a future feature needs them, each justified individually. |
 | App Tracking Transparency | Not required unless we add ad SDKs or cross-app tracking — currently out of scope, so no ATT prompt needed. |
 | Sign in with Apple | Only triggered if we add Google/Facebook login. If accounts ship with any third-party social login, Sign in with Apple ships alongside it, not after. |

@@ -54,13 +54,13 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 | Dimension | ChatGPT / Claude | Academic SOTA (arXiv) | Our App (`app/` & `server/`) | Status / Gap Level |
 | :--- | :--- | :--- | :--- | :--- |
 | **Memory Tiering** | Server-side KV cache, persistent user memory KV, conversation summarization | **MemGPT** (*2310.08560*): Working context vs Archival storage; **PagedAttention** (*2309.06180*) | 3-tier memory + MemGPT autonomous triggers (`[MEMORY_UPDATE]`, `[MEMORY_DELETE]`) | ✅ **SOTA Aligned**: Autonomous memory editing & facts storage fully built |
-| **Context Window Budgeting** | 128k–200k tokens sliding window with server-side compaction | **Prompt Cache** (*2311.04934*): Prefix attention reuse; **LLM in a Flash** (*2312.11514*) | Fixed 4096 budget + deterministic uniquely-sorted facts for KV prefix reuse | ✅ **SOTA Aligned**: Budgeting + invariant prompt prefix alignment |
+| **Context Window Budgeting** | 128k–200k tokens sliding window with server-side compaction | **Prompt Cache** (*2311.04934*): Prefix attention reuse; **LLM in a Flash** (*2312.11514*) | Fixed 4096 budget + deterministic priority-ordered facts for KV prefix reuse | ✅ **SOTA Aligned**: Budgeting + invariant prompt prefix alignment |
 | **On-Device Inference Engine** | N/A (Cloud) / Apple Intelligence (CoreML/Metal) | **MobileLLM** (*2402.14905*): Deep & thin SwiGLU; **Speculative Decoding** (*2211.17192*) | `react-native-executorch` with LFM2.5, Gemma 4 e2b, Phi-4-mini | ✅ **Aligned**: Uses ExecuTorch native acceleration (CoreML/XNNPACK) |
 | **Search & RAG Grounding** | Live web search via bing/custom scrapers, citations | **RAG Survey** (*2312.10997*): Modular RAG, Query Rewrite, RRF, Hybrid FTS+Vector | On-device DuckDuckGo HTML scraper + Brave/Tavily API, FTS5 + vector RRF, "Send Tab to Chat" | ✅ **Hardened**: Scraper, fallbacks, and multi-tab context passing |
-| **Associative / Graph Memory** | Project knowledge, dynamic entity extraction | **SmartRAG** (*2607.14661v1*), **GraphRAG** (*2404.16130*), **HippoRAG** (*2405.14831*) | 3-layer MRGraph SQLite schema (`entities`, `triplets`, `entity_paragraphs`, `clusters`), background write-back triplet extraction, plan-guided multi-hop retrieval | ✅ **SOTA Aligned**: On-device native graph memory & multi-hop retrieval |
+| **Associative / Graph Memory** | Project knowledge, dynamic entity extraction | **SmartRAG** (*2607.14661v1*), **GraphRAG** (*2404.16130*), **HippoRAG** (*2405.14831*) | 3-layer MRGraph SQLite schema (`entities`, `triplets`, `entity_paragraphs`, `entity_clusters`), background write-back triplet extraction, plan-guided multi-hop retrieval | ✅ **SOTA Aligned**: On-device native graph memory & multi-hop retrieval |
 | **Agentic Planning & Reflection** | Auto-tool routing, Code Interpreter, Canvas | **ReAct** (*2210.03629*), **Reflexion** (*2303.11366*), **Toolformer** (*2302.04761*) | Intent classification rule pipeline (`rewrite.ts`); persona system prompts | 🟡 **Partial**: Intent classifier built; lacks multi-step Reflexion loops |
 | **Thread Branching UX** | Branching message history, version nav `‹ 1/2 ›` | N/A (UX domain) | Tree-structured threads (`nodes`/`rootIds`/`activeLeafId`) with `‹ 1/2 ›` nav | ✅ **SOTA UI**: Fully implemented in `store/chatStore.ts` |
-| **Tool Execution & Multimodality** | Code Interpreter, Canvas, Vision, Voice | **Agent Survey** (*2308.11432*): Perception-Action-Reflection loops | Persona prompts + Canvas WebView preview & code editor pane | ✅ **SOTA Aligned**: Interactive WebView Canvas artifact viewer |
+| **Tool Execution & Multimodality** | Code Interpreter, Canvas, Vision, Voice | **Agent Survey** (*2308.11432*): Perception-Action-Reflection loops | Persona prompts + Canvas WebView preview & code editor pane | 🟡 **Partial**: artifact preview only — no code interpreter or tool-use loop |
 | **Sync & Account Server** | Cloud account sync, workspace collaboration | Zero-Knowledge Sync Protocols | Fastify backend (`server/`) with JWT accounts, Postgres sync & thread sharing | ✅ **Aligned**: Microserver decoupled from inference/search traffic |
 
 ---
@@ -78,7 +78,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
   - **Prompt Cache** (*arXiv:2311.04934*): Caches attention states for constant system prompts and pinned facts. Reduces TTFT by up to 8x for long context prompts.
   - **LLM in a Flash** (*arXiv:2312.11514*): Avoids loading full model weights into DRAM by predicting neuron activation sparsity and streaming KV cache blocks from flash storage.
   - **Speculative Decoding** (*arXiv:2211.17192*): Uses a fast 0.5B draft model to generate candidate tokens that a 3.8B target model verifies in parallel.
-* **Our App Status**: We order prompt assembly deterministically (System → Facts → Summary → Memory → Web → User turn) with unique sorted pinned facts to maximize llama.cpp / ExecuTorch KV prefix matching.
+* **Our App Status**: We order prompt assembly deterministically (System → Facts → Summary → Memory → Web → User turn) with caller-ranked pinned facts (never re-sorted) to maximize llama.cpp / ExecuTorch KV prefix matching.
 
 ### Dimension 3: Web Search, Retrieval & Graph RAG Grounding
 * **SOTA Standard**:
@@ -90,7 +90,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 * **SOTA Standard**:
   - ReAct (*arXiv:2210.03629*) & Reflexion (*arXiv:2303.11366*): Agents generate explicit Thought-Action-Observation traces and evaluate errors to retry failed steps autonomously.
   - Toolformer (*arXiv:2302.04761*): Models trigger inline API calls (`[Calculator(2+2)]`) directly in generated text.
-* **Our App Status**: Pre-generation intent classification rules (`planTurn` in `rewrite.ts`), slash command expansion, and interactive Canvas artifact WebView viewer with code/preview tabs.
+* **Our App Status**: Pre-generation intent classification rules (`planTurn` in `pipeline.ts`), slash command expansion, and interactive Canvas artifact WebView viewer with code/preview tabs.
 
 ---
 
@@ -122,7 +122,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 * Preserved citation metadata across tree branch reseeds.
 
 ### Phase B: SOTA Memory & Prompt Caching (Completed)
-* Implemented **Prompt Cache** prefix alignment: System Prompt, Pinned Facts, and Rolling Summary maintain deterministic uniquely-sorted token offsets in ExecuTorch/llama.cpp to maximize KV cache hits across turns.
+* Implemented **Prompt Cache** prefix alignment: System Prompt, Pinned Facts, and Rolling Summary maintain deterministic priority-ordered token offsets in ExecuTorch/llama.cpp to maximize KV cache hits across turns.
 * Integrated autonomous memory function triggers (`[MEMORY_UPDATE: key = value]`, `[MEMORY_DELETE: key]`, `learnFacts`) into the memory write-back pipeline and response sanitization as proposed in MemGPT (*arXiv:2310.08560*).
 
 ### Phase C: On-Device Multi-Tab & Artifact Canvas (Completed)
@@ -131,5 +131,5 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
 
 ### Phase D: SmartRAG Native Graph Memory & Multi-Hop Retrieval (Completed)
 * **MRGraph SQLite Schema**: Built 3-layer structured memory tables in SQLite (`entities`, `triplets`, `entity_paragraphs`, `entity_clusters`) with stable name hashing and provenance preservation.
-* **On-Device Background Triplet Extraction**: Integrated entity and subject-predicate-object triplet extraction into background write-back (`background.ts` & `graph.ts`) without blocking main thread generation.
+* **On-Device Background Triplet Extraction**: Integrated entity and subject-predicate-object triplet extraction into background write-back (`pipeline.writeBackTurn` → `graph.ts`) without blocking main thread generation.
 * **Plan-Guided Multi-Hop Query Planner**: Implemented query decomposition into seed entities and relation hops, traversing the MRGraph neighborhood and combining vector embeddings, FTS5 keyword search, and graph bridging via Reciprocal Rank Fusion (RRF).

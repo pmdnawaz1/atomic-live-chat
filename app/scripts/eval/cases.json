@@ -96,5 +96,110 @@
     "expect": {
       "list": true
     }
+  },
+  {
+    "id": "mem-fact-dog",
+    "question": "What is my dog's name?",
+    "web": false,
+    "temp": 0,
+    "memory": {
+      "seed": [
+        {
+          "user": "I enjoy hiking on weekends.",
+          "assistant": "Nice — hiking is great exercise. Any favorite trails?"
+        },
+        {
+          "user": "My dog's name is Bruno.",
+          "assistant": "Bruno is a great name for a dog! I'll remember that."
+        },
+        {
+          "user": "I need to buy groceries later.",
+          "assistant": "Want help making a grocery list?"
+        }
+      ]
+    },
+    "expect": {
+      "mentions": ["Bruno"],
+      "short": true
+    }
+  },
+  {
+    "id": "mem-fact-diet",
+    "question": "Remind me about my diet.",
+    "web": false,
+    "temp": 0,
+    "memory": {
+      "seed": [
+        {
+          "user": "I am vegetarian.",
+          "assistant": "Got it, I'll keep vegetarian recipes in mind for you."
+        },
+        {
+          "user": "What time is it?",
+          "assistant": "I don't have access to the current time, sorry."
+        }
+      ]
+    },
+    "expect": {
+      "mentions": ["vegetarian"],
+      "short": true
+    }
+  },
+  {
+    "id": "mem-pinned-color",
+    "question": "What color should I paint my bedroom?",
+    "web": false,
+    "temp": 0,
+    "memory": {
+      "pinned": ["User's favorite color is teal."],
+      "seed": [
+        {
+          "user": "I like modern furniture.",
+          "assistant": "Modern furniture pairs well with bold wall colors."
+        }
+      ]
+    },
+    "expect": {
+      "mentions": ["teal"]
+    }
+  },
+  {
+    "id": "mem-summary-first-topic",
+    "question": "What did we talk about first in this conversation?",
+    "web": false,
+    "temp": 0,
+    "memory": {
+      "seedFirst": {
+        "user": "I just adopted a parrot named Kiwi.",
+        "assistant": "Congratulations! Kiwi is a wonderful name for a parrot."
+      },
+      "fillerTurns": 10,
+      "fillerUser": "Tell me an interesting fact about number {n}.",
+      "fillerAssistant": "Here is interesting fact number {n} for you."
+    },
+    "expect": {
+      "mentions": ["Kiwi"]
+    }
+  },
+  {
+    "id": "mem-graph-neighbor",
+    "question": "Who grows prize orchids?",
+    "web": false,
+    "temp": 0,
+    "memory": {
+      "seed": [
+        {
+          "user": "My neighbor Zara Quirke grows prize orchids.",
+          "assistant": "Prize orchids — Zara Quirke must have quite the greenhouse."
+        },
+        {
+          "user": "I like pizza.",
+          "assistant": "Pizza is always a good choice."
+        }
+      ]
+    },
+    "expect": {
+      "mentions": ["Zara Quirke"]
+    }
   }
 ]

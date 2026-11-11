@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import { buildApp } from "../src/app.js";
 import { MemoryAuthStore } from "../src/auth/store.js";
@@ -178,6 +178,48 @@ describe("auth + account deletion cycle", () => {
     });
   });
 
+  it("counts consecutive failures, not lifetime ones", async () => {
+    await withApp(async (app) => {
+      const email = "window@example.com";
+      const password = "correct-horse-12";
+      const reg = await app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        payload: { email, password },
+      });
+      expect(reg.statusCode).toBe(201);
+
+      const badLogin = () =>
+        app.inject({
+          method: "POST",
+          url: "/v1/auth/login",
+          payload: { email, password: "wrong-password-12" },
+        });
+
+      const nowSpy = vi.spyOn(Date, "now");
+      try {
+        const t0 = 1_786_000_000_000;
+        nowSpy.mockReturnValue(t0);
+        for (let i = 0; i < 4; i++) {
+          expectEnvelope(await badLogin(), "INVALID_CREDENTIALS");
+        }
+        // 16 minutes later the old failures no longer count: one more typo
+        // is failure #1, not #5, so no lock.
+        nowSpy.mockReturnValue(t0 + 16 * 60_000);
+        expectEnvelope(await badLogin(), "INVALID_CREDENTIALS");
+        // But rapid failures from here still lock on the 5th.
+        for (let i = 0; i < 3; i++) {
+          expectEnvelope(await badLogin(), "INVALID_CREDENTIALS");
+        }
+        const locked = await badLogin();
+        expect(locked.statusCode).toBe(423);
+        expectEnvelope(locked, "ACCOUNT_LOCKED");
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
+  });
+
   it("detects refresh token reuse and revokes the family", async () => {
     await withApp(async (app) => {
       const email = "reuse@example.com";
@@ -353,6 +395,56 @@ describe("change password", () => {
         payload: { email, password: "brand-new-pass-12" },
       });
       expect(newLogin.statusCode).toBe(200);
+    });
+  });
+
+  it("revokes outstanding access tokens on password change", async () => {
+    await withApp(async (app) => {
+      const email = "revoke-access@example.com";
+      const password = "original-pass-12";
+      const reg = await app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        payload: { email, password },
+      });
+      const deviceA = reg.json() as SessionBody;
+      const login = await app.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        payload: { email, password },
+      });
+      const deviceB = login.json() as SessionBody;
+
+      const ok = await app.inject({
+        method: "POST",
+        url: "/v1/auth/password",
+        headers: { authorization: `Bearer ${deviceA.accessToken}` },
+        payload: {
+          currentPassword: password,
+          newPassword: "brand-new-pass-12",
+        },
+      });
+      expect(ok.statusCode).toBe(200);
+      const fresh = ok.json() as SessionBody;
+
+      // Probe: a wrong current password is 403 when the token authenticates,
+      // 401 when it does not. Both pre-change access tokens must be dead even
+      // though their TTL has not expired; the fresh one must work.
+      const probe = (token: string) =>
+        app.inject({
+          method: "POST",
+          url: "/v1/auth/password",
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            currentPassword: "wrong-on-purpose",
+            newPassword: "another-new-pass-12",
+          },
+        });
+      expectEnvelope(await probe(deviceA.accessToken), "UNAUTHORIZED");
+      expectEnvelope(await probe(deviceB.accessToken), "UNAUTHORIZED");
+      const freshProbe = await probe(fresh.accessToken);
+      expect(freshProbe.statusCode).toBe(403);
+      expectEnvelope(freshProbe, "INVALID_CREDENTIALS");
     });
   });
 

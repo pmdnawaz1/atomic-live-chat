@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import Animated, {
@@ -12,6 +12,7 @@ import { useTheme } from '../theme';
 import { Icon } from '../ui/Icon';
 import { useKeyboardVisible } from '../ui/useKeyboard';
 import { SLASH_COMMANDS } from '../personas';
+import { longPasteDelta } from './chatLogic';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -82,9 +83,6 @@ function SendButton({
   );
 }
 
-/** A paste that grows the input by this much at once is treated as a long paste. */
-const LONG_PASTE_CHARS = 400;
-
 export default function PromptInputBar({
   value,
   onChangeText,
@@ -92,6 +90,7 @@ export default function PromptInputBar({
   onStop,
   onBlur,
   onAttach,
+  attaching,
   attachmentLabel,
   onRemoveAttachment,
   canSend,
@@ -107,6 +106,8 @@ export default function PromptInputBar({
   onStop?: () => void;
   onBlur?: () => void;
   onAttach?: () => void;
+  /** File picked, text being extracted (render + OCR takes seconds). */
+  attaching?: boolean;
   /** Saved page / file / canvas text riding along with the next message. */
   attachmentLabel?: string;
   onRemoveAttachment?: () => void;
@@ -124,8 +125,9 @@ export default function PromptInputBar({
   const [pastedChars, setPastedChars] = React.useState<number | null>(null);
 
   const handleChange = (v: string) => {
-    if (v.length - prevLen.current > LONG_PASTE_CHARS) {
-      setPastedChars(v.length);
+    const delta = longPasteDelta(prevLen.current, v.length);
+    if (delta !== null) {
+      setPastedChars(delta);
     } else if (v.length === 0) {
       setPastedChars(null);
     }
@@ -241,10 +243,16 @@ export default function PromptInputBar({
                 onAttach();
               }}
               hitSlop={4}
+              disabled={attaching}
               accessibilityRole="button"
-              accessibilityLabel="Attach a text file as context"
+              accessibilityLabel="Attach a PDF, image, or text file as context"
+              accessibilityState={{ busy: attaching }}
             >
-              <Icon name="add" size={22} />
+              {attaching ? (
+                <ActivityIndicator size={22} color={theme.textMuted} />
+              ) : (
+                <Icon name="add" size={22} />
+              )}
             </Pressable>
           )}
           <Pressable

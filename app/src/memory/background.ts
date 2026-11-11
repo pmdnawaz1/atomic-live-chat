@@ -42,7 +42,11 @@ export function scheduleWriteBack(task: WriteBackTask): void {
   else setTimeout(run, 0);
 }
 
-/** Runs every queued task in order, counting failures instead of throwing. */
+/**
+ * Runs every queued task in order, counting failures instead of throwing.
+ * Failures are logged: callers fire-and-forget, so a silent count would hide
+ * lost write-backs.
+ */
 export async function flushWriteBackQueue(): Promise<{ ran: number; errors: number }> {
   if (flushing) return { ran: 0, errors: 0 };
   flushing = true;
@@ -54,8 +58,9 @@ export async function flushWriteBackQueue(): Promise<{ ran: number; errors: numb
       try {
         await task();
         ran += 1;
-      } catch {
+      } catch (err) {
         errors += 1;
+        console.warn('[memory] write-back task failed:', err);
       }
     }
   } finally {

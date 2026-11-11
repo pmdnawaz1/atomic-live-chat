@@ -16,10 +16,15 @@ interface BraveApiResponse {
  * scrape, at the cost of requiring a free-tier signup. We never see or proxy
  * this traffic — it goes straight from the phone to Brave.
  */
-async function search(query: string, apiKey?: string): Promise<SearchResult[]> {
+async function search(
+  query: string,
+  apiKey?: string,
+  signal?: AbortSignal
+): Promise<SearchResult[]> {
   if (!apiKey) throw new Error('Brave Search requires an API key (set it in Settings).');
 
   const response = await fetchWithTimeout(`${ENDPOINT}?q=${encodeURIComponent(query)}`, {
+    signal,
     headers: {
       Accept: 'application/json',
       'X-Subscription-Token': apiKey,

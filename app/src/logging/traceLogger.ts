@@ -3,6 +3,8 @@ export interface WebSearchTrace {
   query: string;
   resultsCount: number;
   stale: boolean;
+  /** True when no page passage made the block: the model saw snippets only. */
+  snippetOnly?: boolean;
   latencyMs: number;
   error?: string;
 }
@@ -51,6 +53,32 @@ export interface TurnTrace {
 const MAX_TRACES = 50;
 const traces: TurnTrace[] = [];
 
+export type TraceListener = (traces: TurnTrace[]) => void;
+
+const listeners = new Set<TraceListener>();
+
+function notify(): void {
+  for (const cb of [...listeners]) {
+    try {
+      cb([...traces]);
+    } catch {
+      // A listener bug must never break trace logging for everyone else.
+    }
+  }
+}
+
+/**
+ * Subscribes to trace changes (add/clear). Screens must use this (or
+ * `useTurnTraces`) instead of calling `getTurnTraces()` during render, which
+ * never refreshes.
+ */
+export function subscribeTurnTraces(cb: TraceListener): () => void {
+  listeners.add(cb);
+  return () => {
+    listeners.delete(cb);
+  };
+}
+
 export function addTurnTrace(trace: TurnTrace): void {
   const existingIdx = traces.findIndex((t) => t.id === trace.id);
   if (existingIdx >= 0) {
@@ -61,6 +89,7 @@ export function addTurnTrace(trace: TurnTrace): void {
       traces.pop();
     }
   }
+  notify();
 }
 
 export function getTurnTraces(threadId?: string): TurnTrace[] {
@@ -72,8 +101,23 @@ export function getTraceById(id: string): TurnTrace | undefined {
   return traces.find((t) => t.id === id);
 }
 
+/**
+ * Patches a trace's writeback section once the async write-back lands, so
+ * the viewer shows what was actually learned/rolled instead of the
+ * placeholder the turn wrote before the background task ran. Unknown ids
+ * (evicted traces) are ignored.
+ */
+export function updateTurnTraceWriteback(id: string, patch: Partial<WritebackTrace>): boolean {
+  const existing = traces.find((t) => t.id === id);
+  if (!existing) return false;
+  existing.writeback = { ...existing.writeback, ...patch };
+  notify();
+  return true;
+}
+
 export function clearTurnTraces(): void {
   traces.length = 0;
+  notify();
 }
 
 export function exportTracesFormatted(): string {
@@ -91,7 +135,7 @@ export function exportTracesFormatted(): string {
         `Summary Used: ${t.summaryUsed ? 'Yes' : 'No'}`,
         `Web Search: ${
           t.webSearch
-            ? `${t.webSearch.provider} | ${t.webSearch.resultsCount} results | ${t.webSearch.latencyMs}ms | Stale: ${t.webSearch.stale}${t.webSearch.error ? ` | Error: ${t.webSearch.error}` : ''}`
+            ? `${t.webSearch.provider} | ${t.webSearch.resultsCount} results | ${t.webSearch.latencyMs}ms | Stale: ${t.webSearch.stale}${t.webSearch.snippetOnly ? ' | Snippets only' : ''}${t.webSearch.error ? ` | Error: ${t.webSearch.error}` : ''}`
             : 'None'
         }`,
         `Token Budget: Prompt ~${t.tokenBudget.totalPromptTokens} tok / Max ${t.tokenBudget.maxTokens} tok (Dropped: ${t.tokenBudget.droppedSlots.join(', ') || 'None'})`,

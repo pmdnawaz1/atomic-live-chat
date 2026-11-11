@@ -3,6 +3,8 @@ import {
   chunkText,
   chunkTextLong,
   consensusTerms,
+  extractEvidenceLines,
+  hasEvidence,
   queryTerms,
   rankChunks,
   rankChunksLong,
@@ -91,9 +93,15 @@ describe('list articles', () => {
     ];
     const extra = consensusTerms(titles);
     expect(extra).toEqual(expect.arrayContaining(['best', 'movies', '2026']));
-    expect(rankChunks(LIST, 'whats fabous movue', [])).toHaveLength(0);
+    // A one-letter typo is tolerated, so the passage is found even without
+    // the consensus terms.
+    expect(rankChunks(LIST, 'whats fabous movue', []).length).toBeGreaterThan(0);
     const ranked = rankChunks(LIST, 'whats fabous movue', extra);
     expect(ranked[0]?.chunk).toMatch(/Kokuho/);
+  });
+
+  it('still finds nothing for a query about something else entirely', () => {
+    expect(rankChunks(LIST, 'zzz qqq', []).length).toBe(0);
   });
 
   it('treats chat filler as stopwords', () => {
@@ -138,5 +146,112 @@ describe('resultRelevance', () => {
     const q = 'best laptops for students in 2026';
     expect(resultRelevance(q, wrong)).toBeLessThan(0.6);
     expect(resultRelevance(q, right)).toBe(1);
+  });
+
+  it('does not count substring accidents as hits', () => {
+    const q = 'stock price today';
+    expect(
+      resultRelevance(q, [{ title: 'Livestock farming guide', snippet: 'cattle and feed' }])
+    ).toBe(0);
+    expect(resultRelevance(q, [{ title: 'AAPL stock price', snippet: 'quote and chart' }])).toBe(1);
+  });
+});
+
+describe('whole-word matching', () => {
+  it('does not match stock in livestock or cats in certificate', () => {
+    const livestock =
+      'Livestock farming covers cattle, feed schedules and pasture rotation for ranchers.';
+    expect(rankChunks(livestock, 'stock price today', [])).toHaveLength(0);
+    const certs =
+      'This certificate program documents completion with an official seal for graduates.';
+    expect(rankChunks(certs, 'lost cats near me', [])).toHaveLength(0);
+  });
+
+  it('matches plurals both ways without conflating news and new', () => {
+    const movies = 'The best movie of the year surprised critics and audiences alike last weekend.';
+    expect(rankChunks(movies, 'best movies 2026', []).length).toBeGreaterThan(0);
+    const cats = 'Lost cats are often found near home within the first two days.';
+    expect(rankChunks(cats, 'lost cat near me', []).length).toBeGreaterThan(0);
+    const fresh = 'A brand new day for the whole neighborhood after the long storm.';
+    expect(rankChunks(fresh, 'latest news today', [])).toHaveLength(0);
+  });
+
+  it('still matches words the old stemmer mangled', () => {
+    const glass = 'The glass screen on this phone scratches more easily than expected.';
+    expect(rankChunks(glass, 'phone glass durability', []).length).toBeGreaterThan(0);
+  });
+});
+
+describe('evidence lines', () => {
+  const PAGE = [
+    'Chevron Left Today Hourly 10 Day Monthly Allergies Air Quality',
+    'Hyderabad — Agra Ahmedabad Amritsar Bengaluru Chennai Delhi Mumbai',
+    'Today, Hyderabad is set to face a notably hot day, with temperatures spiking to 32 °C and 21.5 °C at night.',
+    'Weather News — Dog rescued after 50 hours alone in Alaska.',
+    'Hyderabad feels like 30 °C with 71% humidity.',
+  ].join('\n');
+
+  it('keeps value sentences and rejects nav or off-topic numbers', () => {
+    const lines = extractEvidenceLines(PAGE, 'weather today', [], ['hyderabad']);
+    expect(lines.some((l) => l.text.includes('32 °C'))).toBe(true);
+    expect(lines.some((l) => l.text.includes('71%'))).toBe(true);
+    expect(lines.some((l) => l.text.includes('Chevron'))).toBe(false);
+    expect(lines.some((l) => l.text.includes('Dog rescued'))).toBe(false);
+  });
+
+  it('does not split a decimal temperature into two sentences', () => {
+    const lines = extractEvidenceLines(
+      'In Hyderabad the low is 21.5 °C tonight.',
+      'weather tonight',
+      [],
+      ['hyderabad']
+    );
+    expect(lines[0]?.text).toContain('21.5 °C');
+    expect(lines[0]?.text).toContain('tonight');
+  });
+
+  it('recognises values for snippet gating', () => {
+    expect(hasEvidence('A high of 32 °C.')).toBe(true);
+    expect(hasEvidence('Offers a weather map and hourly radar.')).toBe(false);
+  });
+});
+
+describe('typo tolerance', () => {
+  it("accepts the engine's spelling correction instead of rejecting it", () => {
+    const weather = [{ title: 'Hyderabad Weather Today', snippet: "Today's weather in Hyderabad" }];
+    // The engine corrected "wather" to "weather": the results are right.
+    expect(resultRelevance('whats the wather like today', weather)).toBeGreaterThan(0.5);
+  });
+
+  it('still rejects results for a different topic', () => {
+    const whatsapp = [{ title: 'WhatsApp Web', snippet: 'Use WhatsApp on your browser and phone' }];
+    expect(resultRelevance('whats the wather like today', whatsapp)).toBeLessThan(0.6);
+  });
+
+  it('counts a corrected word when ranking passages', () => {
+    const page = 'Today Hyderabad is set to face a hot day, with temperatures spiking to 32 °C.';
+    expect(rankChunks(page, 'wather in hyderabad today', []).length).toBeGreaterThan(0);
+  });
+});
+
+describe('table rows', () => {
+  const STOCKS = [
+    'Stock movers for the trading session with live price updates every minute.',
+    'AAPL · Apple Inc. price and change summary for today.',
+    '| AAPL | 232.50 | +1.2% |',
+    '| MSFT | 428.10 | -0.4% |',
+    'Home | News | Sport | Weather | Contact',
+  ].join('\n');
+
+  it('keeps pipe-delimited data rows instead of dropping them as menus', () => {
+    const chunks = chunkText(STOCKS);
+    expect(chunks.some((c) => c.includes('AAPL') && c.includes('232.50'))).toBe(true);
+    expect(chunks.some((c) => c.includes('MSFT') && c.includes('428.10'))).toBe(true);
+    expect(chunks.some((c) => c.includes('Home | News'))).toBe(false);
+  });
+
+  it('ranks the matching table row for stock queries', () => {
+    const out = selectRelevantPassages(STOCKS, 'AAPL stock price', 200);
+    expect(out).toContain('232.50');
   });
 });

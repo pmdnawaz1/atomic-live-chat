@@ -17,6 +17,13 @@ import type { SyncStore } from "../sync/store.js";
 
 const EPOCH_ISO = "1970-01-01T00:00:00.000Z";
 
+// Pull-cursor overlap. Rows carry client-generated updatedAt, so a row
+// committed after our SELECT can still have an updatedAt older than the
+// cursor; handing back bare nowMs would skip it on every later pull.
+// Returning a cursor GRACE in the past re-fetches the recent window instead;
+// merges are idempotent LWW, so the duplicates are harmless.
+const PULL_CURSOR_GRACE_MS = 60_000;
+
 async function requireUser(
   request: FastifyRequest,
   reply: FastifyReply,
@@ -291,7 +298,7 @@ export function syncRoutes(store: SyncStore) {
             updatedAt: toIso(row.updatedAtMs),
             deletedAt: row.deletedAtMs === null ? null : toIso(row.deletedAtMs),
           })),
-          serverTime: toIso(nowMs),
+          serverTime: toIso(Math.max(0, nowMs - PULL_CURSOR_GRACE_MS)),
         });
       },
     );

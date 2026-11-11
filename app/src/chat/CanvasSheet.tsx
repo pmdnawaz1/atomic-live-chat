@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { WebView, WebViewProps } from 'react-native-webview';
 import * as Clipboard from 'expo-clipboard';
@@ -7,6 +7,8 @@ import * as Haptics from 'expo-haptics';
 import { shareTextAsFile } from '../export/exportThread';
 import { useTheme } from '../theme';
 import { Icon, IconButton } from '../ui/Icon';
+import { Sheet } from '../ui/Sheet';
+import { CANVAS_ORIGIN_WHITELIST, hasUnsavedCanvasEdits } from './chatLogic';
 
 const WebViewComponent = WebView as unknown as React.ComponentType<WebViewProps>;
 
@@ -66,14 +68,22 @@ export default function CanvasSheet({
     };
   };
 
+  const requestClose = () => {
+    if (hasUnsavedCanvasEdits(initialText, text)) {
+      Alert.alert('Discard changes?', 'Your canvas edits will be lost.', [
+        { text: 'Keep editing', style: 'cancel' },
+        { text: 'Discard', style: 'destructive', onPress: onClose },
+      ]);
+    } else {
+      onClose();
+    }
+  };
+
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView
-        style={[styles.container, { backgroundColor: theme.bg }]}
-        edges={['top', 'bottom']}
-      >
+    <Sheet visible={visible} onClose={requestClose} fullScreen scroll={false}>
+      <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.header}>
-          <IconButton name="close" size={24} label="Close canvas" onPress={onClose} />
+          <IconButton name="close" size={24} label="Close canvas" onPress={requestClose} />
           <Text style={[styles.title, { color: theme.text }]} numberOfLines={1}>
             {title}
           </Text>
@@ -156,7 +166,7 @@ export default function CanvasSheet({
             <WebViewComponent
               source={renderHtmlSource()}
               style={styles.previewWebview}
-              originWhitelist={['*']}
+              originWhitelist={CANVAS_ORIGIN_WHITELIST}
               javaScriptEnabled
               domStorageEnabled
             />
@@ -194,7 +204,7 @@ export default function CanvasSheet({
           </Pressable>
         </View>
       </SafeAreaView>
-    </Modal>
+    </Sheet>
   );
 }
 

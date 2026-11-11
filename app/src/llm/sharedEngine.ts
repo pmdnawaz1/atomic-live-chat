@@ -27,6 +27,7 @@ import {
   type LLMRunner,
   type Prompt,
 } from 'react-native-executorch/llm';
+import { CHARS_PER_TOKEN, REPLY_RESERVE_TOKENS } from './generation';
 
 const runtime = createWorkletRuntime({ name: 'SmartAIEngine' });
 
@@ -52,6 +53,41 @@ function onWorker<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) =
   };
 }
 
+function prefillWorklet(runner: LLMRunner, prompt: Prompt): void {
+  'worklet';
+  // The runner crosses as an argument (like generateWorklet below), never as
+  // a detached method reference — `runner.prefill` passed bare loses its
+  // receiver on runners whose prefill is a prototype method.
+  runner.prefill(prompt);
+}
+
+/**
+ * Filters one streamed token against the eos marker. Exact-equality alone
+ * leaked eos into replies whenever the marker arrived embedded in a longer
+ * token or split across two callbacks, so this strips embedded occurrences
+ * and holds back a trailing fragment that could be the head of a split
+ * marker. Returns the text safe to emit now plus the new held fragment.
+ */
+export function filterEosToken(
+  token: string,
+  eosToken: string,
+  held: string
+): [emit: string, held: string] {
+  if (!eosToken) return [held + token, ''];
+  const text = held + token;
+  const cleaned = text.split(eosToken).join('');
+  // Longest trailing run that could still grow into the marker.
+  let hold = '';
+  const maxHold = Math.min(cleaned.length, eosToken.length - 1);
+  for (let n = maxHold; n > 0; n--) {
+    if (eosToken.startsWith(cleaned.slice(cleaned.length - n))) {
+      hold = cleaned.slice(cleaned.length - n);
+      break;
+    }
+  }
+  return [cleaned.slice(0, cleaned.length - hold.length), hold];
+}
+
 function generateWorklet(
   runner: LLMRunner,
   prompt: Prompt,
@@ -61,11 +97,37 @@ function generateWorklet(
 ): string {
   'worklet';
   let response = '';
+  // NOTE: filterEosToken is inlined here rather than called — worklets can't
+  // close over module-scope helpers. Keep the two in sync (see its unit test).
+  const filterInline = (token: string, held: string): [string, string] => {
+    if (!eosToken) return [held + token, ''];
+    const text = held + token;
+    const cleaned = text.split(eosToken).join('');
+    let hold = '';
+    const maxHold = Math.min(cleaned.length, eosToken.length - 1);
+    for (let n = maxHold; n > 0; n--) {
+      if (eosToken.startsWith(cleaned.slice(cleaned.length - n))) {
+        hold = cleaned.slice(cleaned.length - n);
+        break;
+      }
+    }
+    return [cleaned.slice(0, cleaned.length - hold.length), hold];
+  };
+  let held = '';
   runner.generate(prompt, genConfig, (token: string) => {
-    if (token === eosToken) return;
-    response += token;
-    scheduleOnRN(onToken, token);
+    const [emit, nextHeld] = filterInline(token, held);
+    held = nextHeld;
+    if (!emit) return;
+    response += emit;
+    scheduleOnRN(onToken, emit);
   });
+  // End of stream: nothing more can complete a partial marker, so any held
+  // fragment that isn't a full marker is real text — emit it whole.
+  const tail = eosToken ? held.split(eosToken).join('') : held;
+  if (tail) {
+    response += tail;
+    scheduleOnRN(onToken, tail);
+  }
   return response;
 }
 
@@ -126,12 +188,13 @@ async function loadEngine(resource: LLMModel): Promise<Engine> {
       resource.tokenizerPath,
       resource.modalities
     );
+    const runPrefill = onWorker(prefillWorklet);
     return {
       key,
       runner,
       preprocessor,
       eosToken: tokenizerConfig.eosToken,
-      prefill: onWorker(runner.prefill),
+      prefill: (prompt: Prompt) => runPrefill(runner, prompt),
       generate: onWorker(generateWorklet),
       conversation: null,
       history: [],
@@ -179,11 +242,6 @@ async function prefillHistory(e: Engine, count: number): Promise<void> {
   await e.prefill(prompt);
   e.preprocessor.clear();
 }
-
-/** Tokens kept free for the reply itself. */
-const REPLY_RESERVE_TOKENS = 700;
-/** Rough chars-per-token for budgeting (English prose / markdown). */
-const CHARS_PER_TOKEN = 3.5;
 
 function contentLength(m: ChatMessage): number {
   return typeof m.content === 'string' ? m.content.length : 0;
@@ -260,7 +318,16 @@ export function sendTurn(
       e.runner.reset();
       e.history = [...reseed()];
       e.conversation = conversation;
-      await prefillHistory(e, e.history.length);
+      try {
+        await prefillHistory(e, e.history.length);
+      } catch (err) {
+        // Same contract as switchConversation: a failed reseed must not leave
+        // the conversation marked current with an empty cache, or later turns
+        // skip the reseed and generate in the wrong context.
+        e.conversation = null;
+        e.runner.reset();
+        throw err;
+      }
     }
 
     await makeRoom(e, text);
@@ -284,6 +351,49 @@ export function sendTurn(
       e.preprocessor.clear();
       e.runner.reset(startPos);
       throw err;
+    }
+  });
+}
+
+/**
+ * One-shot turn that leaves no trace: resets the KV cache, runs a single
+ * system+user exchange (used for the intent-classifier second opinion), then
+ * resets again with no conversation marked current — so the next real turn
+ * reseeds its own history. Costs one extra reseed of the live conversation;
+ * only call this where that tradeoff is worth it (rare, unsure turns).
+ */
+export function runEphemeralTurn(
+  modelKey: string,
+  systemPrompt: string,
+  text: string,
+  genConfig?: LLMGenerationConfig
+): Promise<string> {
+  return enqueue(async () => {
+    const e = current(modelKey);
+    e.runner.reset();
+    const exchange: ChatMessage[] = [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: text },
+    ];
+    e.history = exchange;
+    e.conversation = '__ephemeral__';
+    try {
+      await prefillHistory(e, e.history.length);
+      const genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
+      const response = await e.generate(
+        e.runner,
+        genPrompt,
+        genConfig,
+        e.eosToken,
+        () => undefined
+      );
+      e.preprocessor.clear();
+      return response;
+    } finally {
+      e.runner.reset();
+      e.conversation = null;
+      e.history = [];
+      e.preprocessor.clear();
     }
   });
 }

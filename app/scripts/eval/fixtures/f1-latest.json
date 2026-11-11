@@ -1,33 +1,7 @@
 {
   "question": "who won the latest formula 1 race",
-  "fetchedAt": "2026-10-06T19:16:27.451Z",
-  "searchMs": 1341,
-  "results": [
-    {
-      "title": "2026 RACE RESULTS - Formula 1",
-      "url": "https://www.formula1.com/en/results",
-      "snippet": "Enter the world of Formula 1. Your go-to source for the latest F1 news, video highlights, GP results, live timing, in-depth analysis and expert commentary."
-    },
-    {
-      "title": "F1 Latest Results - BBC Sport",
-      "url": "https://www.bbc.co.uk/sport/formula1/latest",
-      "snippet": "Find out the full results for all the drivers for the latest Formula 1 Grand Prix on BBC Sport, including who had the fastest laps in each practice session, up to three qualifying lap times ..."
-    },
-    {
-      "title": "F1 - The Official Home of Formula 1® Racing",
-      "url": "https://www.formula1.com/",
-      "snippet": "Enter the world of Formula 1. Your go-to source for the latest F1 news, video highlights, GP results, live timing, in-depth analysis and expert commentary."
-    },
-    {
-      "title": "F1 Azerbaijan Grand Prix Results: Winner, Full Finish Order, and ...",
-      "url": "https://athlonsports.com/racing/f1/f1-azerbaijan-grand-prix-2026-results-winner-full-finish-order-takeaways-baku",
-      "snippet": "Follow the latest Azerbaijan GP results, finish order, and key takeaways as Russell wins over Verstappen and Hadjar in Baku."
-    },
-    {
-      "title": "Max Verstappen wins his first race of season at Bahrain GP after rain ...",
-      "url": "https://www.theguardian.com/sport/live/2026/oct/04/bahrain-grand-prix-formula-one-2026-live",
-      "snippet": "Lap-by-lap report: Max Verstappen won the Bahrain GP in Malaysia after heavy rain caused a long delay and confusion at the start"
-    }
-  ],
-  "contextBlock": "[1] 2026 RACE RESULTS - Formula 1 — formula1.com\nEnter the world of Formula 1. Your go-to source for the latest F1 news, video highlights, GP results, live timing, in-depth analysis and expert commentary.\n\n[2] F1 Latest Results - BBC Sport — bbc.co.uk\nFind out the full results for all the drivers for the latest Formula 1 Grand Prix on BBC Sport, including who had the fastest laps in each practice session, up to three qualifying lap times ...\nTimer icon = Fastest lap — Rank Driver Number Grid Pits Fastest Lap Race Time Points 1 1\n\n[3] F1 - The Official Home of Formula 1® Racing — formula1.com\nEnter the world of Formula 1. Your go-to source for the latest F1 news, video highlights, GP results, live timing, in-depth analysis and expert commentary.\nF1 - The Official Home of Formula 1® Racing Prize F1 Awards — Unlocked Can Red Bull keep up their momentum after Verstappen’s Sepang win? Play 7:57 — Race Highlights: 2026 Bahrain Grand Prix in Malaysia Play 0:28 — 2026 Bahrain Grand Prix: Antonelli and Russell give Mercedes a 1-2 lead on the race start 2027 CALENDAR — Formula 1 reveals calendar for 2027 season Formula 1 reveals calendar for 2027 season — Everything you need to know about the 2027 F1 calendar Play 7:57 — Race Highlights: 2026 Bahrain Grand Prix in Malaysia Play 7:58 — Race Highlights: 2026 Azerbaijan Grand Prix\n\n[4] F1 Azerbaijan Grand Prix Results: Winner, Full Finish Order, and ... — athlonsports.com\nFollow the latest Azerbaijan GP results, finish order, and key takeaways as Russell wins over Verstappen and Hadjar in Baku.\n\n[5] Max Verstappen wins his first race of season at Bahrain GP after rain ... — theguardian.com\nLap-by-lap report: Max Verstappen won the Bahrain GP in Malaysia after heavy rain caused a long delay and confusion at the start"
+  "fetchedAt": "2026-10-20T07:21:13.379Z",
+  "searchMs": 414,
+  "results": [],
+  "contextBlock": ""
 }

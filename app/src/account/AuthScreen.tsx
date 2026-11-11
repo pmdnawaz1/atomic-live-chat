@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { ApiError } from '../sync/api';
 import { useSessionStore } from '../sync/sessionStore';
 import {
@@ -229,6 +230,10 @@ export default function AuthScreen({ syncSubtitle }: { syncSubtitle?: string }) 
   const syncStatus = useSyncStore((s) => s.status);
   const syncError = useSyncStore((s) => s.lastError);
 
+  useEffect(() => {
+    probe('nav.auth');
+  }, []);
+
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [emailDraft, setEmailDraft] = useState('');
   const [password, setPassword] = useState('');
@@ -237,7 +242,9 @@ export default function AuthScreen({ syncSubtitle }: { syncSubtitle?: string }) 
   const [error, setError] = useState<string | null>(null);
   const [changingPassword, setChangingPassword] = useState(false);
   const [passwordChanged, setPasswordChanged] = useState(false);
-  const server = useServerCheck(baseUrl);
+  // Check the draft being typed, not the last committed URL, so the
+  // indicator answers the text on screen while editing.
+  const server = useServerCheck(serverDraft);
 
   if (userId) {
     return (
@@ -300,6 +307,10 @@ export default function AuthScreen({ syncSubtitle }: { syncSubtitle?: string }) 
       setError(`Password must be at least ${MIN_PASSWORD} characters.`);
       return;
     }
+    // Commit the URL draft here too: it otherwise lands only on blur/submit
+    // of that field, so tapping Sign in right after editing would sign into
+    // the stale URL.
+    setBaseUrl(serverDraft);
     setBusy(true);
     setError(null);
     const action =

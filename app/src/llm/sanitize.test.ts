@@ -49,6 +49,21 @@ describe('cleanAssistantReply', () => {
     const text = '- **Kokuho** — Japanese drama [3]\n- **NAZA** — thriller [3]';
     expect(cleanAssistantReply(text)).toBe(text);
   });
+  it('keeps a bold line that carries a value', () => {
+    const reply = ['**The search results show 32 °C.**', '- **Kokuho** — Japanese drama [3]'].join(
+      '\n'
+    );
+    expect(cleanAssistantReply(reply)).toContain('32 °C');
+  });
+
+  it('still drops a narration line that only looks like a bullet', () => {
+    // "**…**" is bold, not a list marker — the narration must be cleaned.
+    const reply =
+      '**The weather today is being discussed in various sources.**  \n' +
+      '- **Rampur** is currently warm, around 35°C, sunny.  ';
+    expect(cleanAssistantReply(reply)).not.toContain('various sources');
+    expect(cleanAssistantReply(reply)).toContain('35°C');
+  });
 });
 
 describe('meta sentences', () => {
@@ -62,6 +77,33 @@ describe('meta sentences', () => {
     ].join('\n');
     expect(cleanAssistantReply(reply)).toBe(
       'The **MacBook Air M5** leads [1].\n\n- **Dell XPS 13** — light and fast, highlighted across multiple sources [2]'
+    );
+  });
+});
+
+describe('source-summary openers', () => {
+  it('drops the "results provide / here are the key points" scaffolding', () => {
+    const reply = [
+      'The search results provide information about weather forecasts for Amberpet. Here are the key points:',
+      '',
+      '- Amberpet Weather Today mentions live forecasts and radar data.',
+      '- AccuWeather offers a weather map with local conditions.',
+      'Each source gives specific details about the weather in the region.',
+    ].join('\n');
+    expect(cleanAssistantReply(reply)).toBe(
+      '- Amberpet Weather Today mentions live forecasts and radar data.\n- AccuWeather offers a weather map with local conditions.'
+    );
+  });
+
+  it('keeps a meta sentence that carries the value', () => {
+    expect(cleanAssistantReply('The search results show 32 °C.\nBring a jacket.')).toBe(
+      'The search results show 32 °C.\nBring a jacket.'
+    );
+  });
+
+  it('keeps an all-meta answer rather than returning an empty bubble', () => {
+    expect(cleanAssistantReply('The search results provide information about the topic.')).toBe(
+      'The search results provide information about the topic.'
     );
   });
 });

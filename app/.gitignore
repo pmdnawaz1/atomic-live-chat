@@ -43,3 +43,6 @@ yarn-error.*
 # eval harness build output and reports
 scripts/eval/.build/
 scripts/eval/reports/
+
+# backup-analysis build output (reports contain the user's own messages)
+scripts/analyze/.build/

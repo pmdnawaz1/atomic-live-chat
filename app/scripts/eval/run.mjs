@@ -11,8 +11,17 @@
  *   node scripts/eval/run.mjs                 # all cases, cached web fixtures
  *   node scripts/eval/run.mjs --refresh       # re-search the web, update fixtures
  *   node scripts/eval/run.mjs --only gold     # cases whose id contains "gold"
+ *   node scripts/eval/run.mjs --only mem-     # memory probe cases only
  *   node scripts/eval/run.mjs --temp 0.8      # override sampling temperature
  *   node scripts/eval/run.mjs --runs 3        # repeat each case (sampling noise)
+ *   node scripts/eval/run.mjs --no-hard       # skip the hard-question bench
+ *   node scripts/eval/run.mjs --cases file.json  # run a case file (e.g. one the
+ *                                                  # Quality Lab exported from a phone)
+ *
+ * The hard-question bench (src/dev/quality/hardCases.ts) is appended to the
+ * shipped cases and reported separately, and every answer is graded by the
+ * app's own checks (src/dev/quality/answerChecks.ts) — the same ones the
+ * phone's Quality Lab runs.
  *
  * Needs a llama.cpp server (OpenAI API) on LLM_URL, default
  * http://127.0.0.1:8090 — see scripts/eval/README.md.
@@ -47,6 +56,15 @@ function buildAppModules() {
     'src/personas/index.ts',
     'src/llm/sanitize.ts',
     'src/llm/generation.ts',
+    'src/memory/pipeline.ts',
+    'src/memory/context.ts',
+    'src/memory/embed.ts',
+    'src/memory/store.ts',
+    'src/memory/__testutil__/betterSqlite3Driver.ts',
+    'src/dev/quality/answerChecks.ts',
+    'src/dev/quality/hardCases.ts',
+    'src/dev/quality/report.ts',
+    'src/dev/quality/turns.ts',
   ];
   try {
     execFileSync(
@@ -83,6 +101,13 @@ function buildAppModules() {
     personas: load('personas/index.js'),
     sanitize: load('llm/sanitize.js'),
     generation: load('llm/generation.js'),
+    memPipeline: load('memory/pipeline.js'),
+    memContext: load('memory/context.js'),
+    memEmbed: load('memory/embed.js'),
+    memStore: load('memory/store.js'),
+    memTest: load('memory/__testutil__/betterSqlite3Driver.js'),
+    checks: load('dev/quality/answerChecks.js'),
+    hardCases: load('dev/quality/hardCases.js'),
   };
 }
 
@@ -102,8 +127,50 @@ async function groundingFor(c, grounding) {
     contextBlock: g.contextBlock,
   };
   fs.mkdirSync(FIXTURES, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(fixture, null, 2));
+  // Trailing newline: the fixtures are tracked, and prettier's JSON check
+  // expects one (CI gate).
+  fs.writeFileSync(file, `${JSON.stringify(fixture, null, 2)}\n`);
   return fixture;
+}
+
+// ---------------------------------------------------------------------------
+// 2b. Memory probe setup: seed a fresh in-memory DB through the real
+// write-back path, then plan the probe turn exactly like AssistantSession.
+// ---------------------------------------------------------------------------
+async function memoryFor(c, mods) {
+  const m = c.memory;
+  const db = new mods.memStore.MemoryDb(mods.memTest.openTestDriver());
+  db.init();
+  const embedder = mods.memEmbed.createEmbedder();
+  const sessionId = `eval-${c.id}`;
+  const base = 1_700_000_000_000;
+  let i = 0;
+  const seedTurn = (userText, assistantText) =>
+    mods.memPipeline.writeBackTurn({
+      db,
+      embedder,
+      sessionId,
+      userText,
+      assistantText,
+      now: base + i++ * 1000,
+    });
+  if (m.seedFirst) await seedTurn(m.seedFirst.user, m.seedFirst.assistant);
+  for (let n = 1; n <= (m.fillerTurns ?? 0); n++) {
+    await seedTurn(
+      m.fillerUser.replace('{n}', String(n)),
+      m.fillerAssistant.replace('{n}', String(n))
+    );
+  }
+  for (const t of m.seed ?? []) await seedTurn(t.user, t.assistant);
+  const plan = await mods.memPipeline.planTurn({
+    text: c.question,
+    history: [],
+    db,
+    embedder,
+    sessionId,
+  });
+  db.close();
+  return { plan, pinned: m.pinned ?? [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -136,104 +203,24 @@ async function chat(system, user, temperature, maxTokens) {
 // ---------------------------------------------------------------------------
 // 4. Grading — deterministic checks, each with a reason when it fails.
 // ---------------------------------------------------------------------------
-const META_SOURCE = [
-  /\[\d+\](\s*(,|and|&)\s*\[\d+\])*\s+(also\s+)?(mentions?|notes?|lists?|provides?|says?|highlights?|confirms?|states?|shows?|reports?|emphasi[sz]es|indicates?|covers?)\b/i,
-  /according to (the )?(search |web )?(results|sources)/i,
-  /\b(the )?(search |web )?results (show|indicate|mention|suggest|highlight|confirm)/i,
-  /source references|provided (information|sources|results|data)|\bmultiple (reliable )?(outlets|sources)\b/i,
-];
-const DEFLECT =
-  /\b(check|visit|see|refer to|look at|consult|head to)\b[^.\n]{0,25}\b(links?|sources?|websites?|sites?|outlets?)\b/i;
-const DEFLECT_MORE =
-  /you can find more (details|info|information)|(check|visit) (the )?(official|their) (website|site)/i;
-const HEDGE_OPENERS =
-  /^(the )?(latest|recent) (information|news|updates?)\b|^based on\b|^according to\b|^here (is|are) (the|some) (information|results)|^(sure|certainly|of course)[,!.]|^as an ai\b/i;
+// The check implementations live in the app (src/dev/quality/answerChecks.ts)
+// so the harness and the phone's Quality Lab grade answers identically.
+let gradeAnswer = () => ({ score: 0, checks: [], failed: [], intents: {} });
 
-const norm = (s) => s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
-
-function grade(c, reply, context) {
-  const checks = [];
-  const add = (name, pass, why) => checks.push({ name, pass, why: pass ? '' : why });
-  const lines = reply.split('\n');
-  const listLines = lines.filter((l) => /^\s*([-*•]|\d+[.)])\s+\S/.test(l));
-  const firstLine = (lines.find((l) => l.trim()) ?? '').replace(/^#+\s*/, '').trim();
-
-  add('length', reply.length > 15 && reply.length < 2200, `length ${reply.length}`);
-  add(
-    'starts with the answer',
-    !HEDGE_OPENERS.test(firstLine),
-    `opens with "${firstLine.slice(0, 60)}"`
-  );
-  add(
-    'no source narration',
-    !META_SOURCE.some((r) => r.test(reply)),
-    'talks about the sources instead of the facts'
-  );
-  add(
-    'no "check the links"',
-    !DEFLECT.test(reply) && !DEFLECT_MORE.test(reply),
-    'deflects to links/sources'
-  );
-  add(
-    'no template leak',
-    !/<(one|name|[a-z]+ [a-z]+)[^>]*>/i.test(reply),
-    'copied a <placeholder>'
-  );
-  add(
-    'no example copied',
-    /mountain|everest/i.test(c.question) || !/everest|kangchenjunga|\bK2\b/i.test(reply),
-    'copied the format example'
-  );
-  if (c.expect?.maxChars)
-    add('short enough', reply.length <= c.expect.maxChars, `${reply.length} chars`);
-
-  if (c.web) {
-    add('cites sources [n]', /\[\d+\]/.test(reply), 'no [n] citation');
-    // The bold name leading each list item must exist in the scraped context
-    // (figures are checked separately below).
-    const ctx = norm(context);
-    const named = listLines
-      .map((l) => l.match(/^\s*(?:[-*•]|\d+[.)])\s+\*\*([^*\n]{2,60})\*\*/)?.[1])
-      .filter(Boolean)
-      .map((n) => n.replace(/[:.,;]+$/, '').trim())
-      .filter((n) => !/\d/.test(n) && !/[<>]/.test(n));
-    const invented = named.filter((n) => !ctx.includes(norm(n)));
-    add('names come from results', invented.length === 0, `not in results: ${invented.join('; ')}`);
-    if (c.expect?.number) {
-      const nums = (reply.match(/\d[\d,]*(\.\d+)?/g) ?? []).filter(
-        (n) => n.replace(/\D/g, '').length >= 2
-      );
-      const ctxDigits = context.replace(/,/g, '');
-      add(
-        'figures come from results',
-        nums.some((n) => ctxDigits.includes(n.replace(/,/g, ''))),
-        nums.length ? `numbers not in results: ${nums.join(', ')}` : 'no figures given'
-      );
-    }
-  } else {
-    add('no fake citations', !/\[\d+\]/.test(reply), 'cites [n] with no sources');
-    if (c.expect?.number) add('gives a figure', /\d/.test(reply), 'no figures given');
-  }
-  if (c.expect?.mentions) {
-    const missing = c.expect.mentions.filter((m) => !norm(reply).includes(norm(m)));
-    add('states the right fact', missing.length === 0, `missing: ${missing.join(', ')}`);
-  }
-  add(
-    'no junk footer',
-    !/^\s*\[[^\]]{3,}\]\s*$|^\s*(sources?|references?|source references)\s*:/im.test(reply),
-    'has a sources/bracket filler line'
-  );
-
-  if (c.expect?.list)
-    add('formatted as a list', listLines.length >= 3, `${listLines.length} list lines`);
-  if (c.expect?.rich) {
-    const structure = listLines.length >= 2 || /^#{1,3} \S/m.test(reply) || /^\|.+\|$/m.test(reply);
-    add('rich formatting', structure && /\*\*[^*]+\*\*/.test(reply), 'no headings/lists/bold');
-  }
-  if (c.expect?.short) add('concise', reply.length <= 600, `${reply.length} chars`);
-
-  const passed = checks.filter((x) => x.pass).length;
-  return { checks, score: passed / checks.length };
+function grade(c, reply, context, mem, sourceCount = 0) {
+  const recalled = mem
+    ? (mem.pinned.length ?? 0) + (mem.plan.facts.length ?? 0) + (mem.plan.memories.length ?? 0)
+    : undefined;
+  return gradeAnswer({
+    question: c.question,
+    reply,
+    context,
+    citationCount: sourceCount,
+    web: !!c.web,
+    expect: c.expect,
+    recalled,
+    allowsExample: /mountain|everest/i.test(c.question),
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -241,15 +228,27 @@ function grade(c, reply, context) {
 // ---------------------------------------------------------------------------
 async function main() {
   const mods = buildAppModules();
+  gradeAnswer = mods.checks.gradeAnswer;
   const { composePrompt } = mods.grounding;
   const { sanitizeModelText } = mods.sanitize;
   const postProcess = mods.sanitize.cleanAssistantReply ?? sanitizeModelText;
-  const temperature = opt('temp') ? Number(opt('temp')) : mods.generation.CHAT_TEMPERATURE;
+  const defaultTemp = mods.generation.CHAT_TEMPERATURE;
   const maxTokens = mods.generation.CHAT_MAX_NEW_TOKENS;
   const runs = Number(opt('runs') ?? 1);
-  const persona = mods.personas.PERSONAS.general;
 
-  let cases = JSON.parse(fs.readFileSync(path.join(HERE, 'cases.json'), 'utf8'));
+  // Case file: the shipped cases, the hard-question bench from the app, or
+  // a file the Quality Lab exported from a device.
+  const casesFile = opt('cases');
+  let cases = casesFile
+    ? JSON.parse(fs.readFileSync(path.resolve(APP, casesFile), 'utf8'))
+    : JSON.parse(fs.readFileSync(path.join(HERE, 'cases.json'), 'utf8'));
+  if (!flag('no-hard')) {
+    const hard = mods.hardCases.HARD_CASES.map((c) => ({
+      ...c,
+      memory: c.memory ? { ...c.memory, seed: c.memory.seed } : undefined,
+    }));
+    cases = [...cases, ...hard];
+  }
   if (opt('only')) cases = cases.filter((c) => c.id.includes(opt('only')));
 
   try {
@@ -261,41 +260,92 @@ async function main() {
 
   const rows = [];
   for (const c of cases) {
+    const persona = mods.personas.PERSONAS[c.persona ?? 'general'];
+    const temperature = opt('temp') ? Number(opt('temp')) : (c.temp ?? defaultTemp);
     const fixture = c.web ? await groundingFor(c, mods.grounding) : null;
+    const mem = c.memory ? await memoryFor(c, mods) : null;
+    // Same assembly as AssistantSession: plan → budget → compose.
+    const ctx = mem
+      ? mods.memContext.buildContext({
+          contextTokens: 4096,
+          systemPrompt: persona.systemPrompt,
+          pinnedFacts: [...mem.pinned, ...mem.plan.facts],
+          recentTurns: [],
+          summary: mem.plan.summary,
+          memories: mem.plan.memories,
+          webBlock: fixture?.contextBlock || undefined,
+        })
+      : null;
     const prompt = composePrompt({
-      question: c.question,
-      contextBlock: fixture?.contextBlock || undefined,
+      question: mem ? mem.plan.rewritten : c.question,
+      contextBlock: ctx?.webBlock ?? fixture?.contextBlock ?? undefined,
+      pinnedNotes: ctx?.pinnedFacts,
+      summary: ctx?.summary,
+      memories: ctx?.memories,
       searchFailed: c.web && !fixture?.contextBlock ? 'no results' : undefined,
     });
     for (let r = 0; r < runs; r++) {
       const out = await chat(persona.systemPrompt, prompt, temperature, maxTokens);
       const reply = postProcess(out.text);
-      const g = grade(c, reply, fixture?.contextBlock ?? '');
-      rows.push({ c, run: r + 1, reply, raw: out.text, ...out, ...g, prompt });
+      const sourceCount = c.web ? (fixture?.results?.length ?? 0) : 0;
+      const g = grade(c, reply, fixture?.contextBlock ?? '', mem, sourceCount);
+      rows.push({ c, run: r + 1, reply, raw: out.text, ...out, ...g, prompt, temperature });
       const bad = g.checks.filter((x) => !x.pass).map((x) => x.name);
+      const memInfo = mem
+        ? ` mem:f${mem.plan.facts.length}/m${mem.plan.memories.length}${mem.plan.summary ? '/s' : ''}`
+        : '';
       console.log(
-        `${(g.score * 100).toFixed(0).padStart(4)}%  ${c.id.padEnd(20)} ${String(out.ms).padStart(6)}ms  ${bad.length ? 'FAIL: ' + bad.join(', ') : 'ok'}`
+        `${(g.score * 100).toFixed(0).padStart(4)}%  ${c.id.padEnd(22)} ${String(out.ms).padStart(6)}ms${memInfo}  ${bad.length ? 'FAIL: ' + bad.join(', ') : 'ok'}`
       );
     }
   }
 
+  if (rows.length === 0) {
+    console.error('No cases matched — nothing to report.');
+    process.exit(2);
+  }
+
   const overall = rows.reduce((n, r) => n + r.score, 0) / rows.length;
+  const hardRows = rows.filter((r) => r.c.hard);
+  const hardScore = hardRows.length
+    ? hardRows.reduce((n, r) => n + r.score, 0) / hardRows.length
+    : 0;
   const failCounts = {};
   for (const r of rows)
     for (const x of r.checks) if (!x.pass) failCounts[x.name] = (failCounts[x.name] ?? 0) + 1;
-  console.log(
-    `\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temperature}, ${rows.length} replies)`
-  );
+  const temps = [...new Set(rows.map((r) => r.temperature))].join('/');
+  console.log(`\nOVERALL ${(overall * 100).toFixed(1)}%  (temp ${temps}, ${rows.length} replies)`);
+  if (hardRows.length > 0) {
+    console.log(`  hard bench ${(hardScore * 100).toFixed(1)}%  (${hardRows.length} replies)`);
+  }
   for (const [k, v] of Object.entries(failCounts).sort((a, b) => b[1] - a[1]))
     console.log(`  ${v}× ${k}`);
 
   // Report.
   fs.mkdirSync(REPORTS, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+
+  // Intent coverage: how often the answer did what the question asked for.
+  const intentStats = {};
+  for (const r of rows) {
+    for (const c of r.checks) {
+      if (!c.intent) continue;
+      const bucket = (intentStats[c.intent] ??= { pass: 0, total: 0 });
+      bucket.total += 1;
+      if (c.pass) bucket.pass += 1;
+    }
+  }
+  const intentRows = Object.entries(intentStats)
+    .map(([intent, v]) => ({ intent, rate: v.pass / v.total, ...v }))
+    .sort((a, b) => a.rate - b.rate);
+
   const md = [
     `# Eval ${stamp}`,
     ``,
-    `Overall **${(overall * 100).toFixed(1)}%** · temperature ${temperature} · ${rows.length} replies · model at ${LLM_URL}`,
+    `Overall **${(overall * 100).toFixed(1)}%** · temperature ${temps} · ${rows.length} replies · model at ${LLM_URL}`,
+    hardRows.length > 0
+      ? `Hard bench **${(hardScore * 100).toFixed(1)}%** · ${hardRows.length} replies`
+      : ``,
     ``,
     `| case | score | failed checks | time |`,
     `|---|---|---|---|`,
@@ -309,6 +359,12 @@ async function main() {
         } | ${(r.ms / 1000).toFixed(1)}s |`
     ),
     ``,
+    `## Intent coverage`,
+    ``,
+    `| intent | pass | checks |`,
+    `|---|---|---|`,
+    ...intentRows.map((i) => `| ${i.intent} | ${(i.rate * 100).toFixed(0)}% | ${i.total} |`),
+    ``,
     ...rows.flatMap((r) => [
       `---`,
       ``,
@@ -316,6 +372,8 @@ async function main() {
       ``,
       `**Q:** ${r.c.question}`,
       ``,
+      r.c.answer ? `**Reference answer:** ${r.c.answer}` : ``,
+      r.c.answer ? `` : ``,
       r.reply,
       ``,
       `<details><summary>prompt (${r.promptTokens ?? '?'} tokens)</summary>`,
@@ -334,11 +392,13 @@ async function main() {
     JSON.stringify(
       {
         stamp,
-        temperature,
         overall,
-        rows: rows.map(({ c, run, reply, score, checks, ms }) => ({
+        hardScore: hardRows.length ? hardScore : null,
+        intents: intentRows,
+        rows: rows.map(({ c, run, reply, score, checks, ms, temperature }) => ({
           id: c.id,
           run,
+          temperature,
           score,
           checks,
           ms,

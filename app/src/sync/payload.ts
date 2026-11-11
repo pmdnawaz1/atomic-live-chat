@@ -18,7 +18,12 @@ export class ApiKeysForbiddenError extends Error {
   }
 }
 
-/** Deep-scan for a forbidden `apiKeys` key. Throws ApiKeysForbiddenError. */
+/**
+ * Deep-scan for a forbidden `apiKeys` key. Throws ApiKeysForbiddenError.
+ * Compared case-insensitively to match the server, which rejects any casing
+ * with 400 — an exact-case scan here would let odd-cased keys through only
+ * to fail the push remotely.
+ */
 export function assertNoApiKeys(value: unknown, where: string): void {
   const seen = new Set<object>();
   const visit = (v: unknown): void => {
@@ -30,7 +35,7 @@ export function assertNoApiKeys(value: unknown, where: string): void {
       return;
     }
     for (const key of Object.keys(v as Record<string, unknown>)) {
-      if (key === 'apiKeys') throw new ApiKeysForbiddenError(where);
+      if (key.toLowerCase() === 'apikeys') throw new ApiKeysForbiddenError(where);
       visit((v as Record<string, unknown>)[key]);
     }
   };
@@ -239,39 +244,67 @@ export interface MemoryRow {
   deletedAt: string | null;
 }
 
-/** Stable content-derived id so note rows survive index shifts. */
+/**
+ * Stable content-derived id so note rows survive index shifts. 64-bit
+ * (cyrb53): the previous 32-bit FNV let two distinct contents share one id,
+ * so a tombstone for one note could delete the other.
+ */
 export function noteIdFor(content: string): string {
-  let hash = 0x811c9dc5;
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
   for (let i = 0; i < content.length; i++) {
-    hash ^= content.charCodeAt(i);
-    hash = Math.imul(hash, 0x01000193);
+    const ch = content.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
   }
-  return `mem-${(hash >>> 0).toString(16).padStart(8, '0')}`;
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `mem-${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0)
+    .toString(16)
+    .padStart(8, '0')}`;
+}
+
+export interface MemoryRowTimes {
+  /** Per-note updatedAt (ISO) recorded when the note was added/edited. */
+  updatedAtById?: Record<string, string>;
+  /** Per-note deletedAt (ISO) recorded when the note was removed. */
+  deletedAtById?: Record<string, string>;
 }
 
 /**
  * Build push rows for the current pinned notes. Notes missing from
  * `baselineIds` are new (updatedAt = now); ids in `baselineIds` but no longer
  * present are deletes → tombstone rows.
+ *
+ * Known rows keep their recorded timestamps from `times`: stamping every row
+ * with now on each push would make local notes always beat concurrent remote
+ * edits in LWW. Ids without a recorded time fall back to now.
  */
 export function buildMemoryRows(
   notes: string[],
   nowMs: number,
-  baselineIds: string[]
+  baselineIds: string[],
+  times?: MemoryRowTimes
 ): { rows: MemoryRow[]; tombstoneRows: MemoryRow[] } {
   const now = toISO(nowMs);
-  const rows = notes.map((content) => ({
-    id: noteIdFor(content),
-    content,
-    pinned: true,
-    updatedAt: now,
-    deletedAt: null,
-  }));
+  const rows = notes.map((content) => {
+    const id = noteIdFor(content);
+    return {
+      id,
+      content,
+      pinned: true,
+      updatedAt: times?.updatedAtById?.[id] ?? now,
+      deletedAt: null,
+    };
+  });
   assertNoApiKeys(rows, 'memory');
   const present = new Set(rows.map((r) => r.id));
   const tombstoneRows = baselineIds
     .filter((id) => !present.has(id))
-    .map((id) => ({ id, content: '', pinned: false, updatedAt: now, deletedAt: now }));
+    .map((id) => {
+      const at = times?.deletedAtById?.[id] ?? now;
+      return { id, content: '', pinned: false, updatedAt: at, deletedAt: at };
+    });
   return { rows, tombstoneRows };
 }
 
@@ -320,4 +353,18 @@ export function extractShareToken(input: string): string | null {
   if (tokenPattern.test(trimmed)) return trimmed;
   const match = trimmed.match(/\/(?:s|v1\/share)\/([A-Za-z0-9_-]{8,128})\/?(?:[?#].*)?$/);
   return match ? (match[1] as string) : null;
+}
+
+/**
+ * Resolve pasted input against its own host: an absolute share URL carries
+ * the server that owns the link, so cross-server links must resolve there —
+ * not against the currently configured baseUrl. Returns the fallback for raw
+ * tokens and relative paths.
+ */
+export function extractShareBaseUrl(input: string, fallbackBaseUrl: string): string {
+  const trimmed = input.trim();
+  const match = trimmed.match(
+    /^(https?:\/\/[^\s/]+)\/(?:s|v1\/share)\/[A-Za-z0-9_-]{8,128}\/?(?:[?#].*)?$/
+  );
+  return match?.[1] ? match[1] : fallbackBaseUrl;
 }

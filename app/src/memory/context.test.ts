@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildContext, orderContextBlocks, slotBudgets } from './context';
+import { buildContext, slotBudgets } from './context';
 import { estimateTokens } from './tokens';
 
 const turn = (content: string, role = 'user') => ({ role, content });
@@ -108,24 +108,42 @@ describe('buildContext', () => {
     const expected = estimateTokens('abcd') + estimateTokens('efgh') + 2;
     expect(out.totalTokens).toBe(expected);
   });
-});
 
-describe('orderContextBlocks', () => {
-  it('orders stable context first and volatile web last', () => {
+  it('preserves pinned-fact priority and drops the lowest priority first', () => {
     const out = buildContext({
       contextTokens: 4096,
       systemPrompt: 'sys',
-      pinnedFacts: ['fact'],
+      pinnedFacts: ['zebra last', 'apple first'],
       recentTurns: [turn('q')],
-      summary: 'sum',
-      memories: ['mem'],
-      webBlock: 'web',
+      memories: [],
     });
-    const blocks = orderContextBlocks(out);
-    expect(blocks).toHaveLength(4);
-    expect(blocks[0]).toMatch(/^Things to remember/);
-    expect(blocks[1]).toMatch(/^Conversation so far/);
-    expect(blocks[2]).toMatch(/^Relevant memories/);
-    expect(blocks[3]).toBe('web');
+    // Caller order kept: no alphabetical re-sort.
+    expect(out.pinnedFacts).toEqual(['zebra last', 'apple first']);
+    const a = `${big(100)}a`;
+    const b = `${big(100)}b`;
+    const c = `${big(100)}c`;
+    const tight = buildContext({
+      contextTokens: 2048,
+      systemPrompt: 'sys',
+      pinnedFacts: [a, b, c],
+      recentTurns: [turn('latest')],
+      memories: [],
+    });
+    // Over the facts cap: the last entry (lowest priority) drops first.
+    expect(tight.pinnedFacts).toEqual([a, b]);
+  });
+
+  it('never mutates the caller turn objects when truncating', () => {
+    const latest = turn(big(2000));
+    const before = latest.content;
+    const out = buildContext({
+      contextTokens: 300,
+      systemPrompt: 'sys',
+      pinnedFacts: [],
+      recentTurns: [latest],
+      memories: [],
+    });
+    expect(out.recentTurns[0]!.content.length).toBeLessThan(before.length);
+    expect(latest.content).toBe(before);
   });
 });

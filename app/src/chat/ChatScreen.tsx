@@ -14,13 +14,15 @@ import { PERSONAS } from '../personas';
 import { getModelById } from '../models/catalog';
 import { useOffline } from '../network/useOffline';
 import { exportThread } from '../export/exportThread';
+import { exportFailureMessage } from './chatLogic';
 import { useTheme } from '../theme';
+import { probe } from '../logging/probes';
 import { Icon, IconButton } from '../ui/Icon';
 import { useSessionStore } from '../sync/sessionStore';
 import {
   useSyncStore,
   revokeShareLink,
-  shareThreadLink,
+  shareThreadAfterSync,
   syncNow,
   useSyncEngine,
 } from '../sync/syncEngine';
@@ -67,15 +69,36 @@ export default function ChatScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeThreadId]);
 
+  // Consume send-to-chat params exactly once. ChatConversation adopts the
+  // incoming value during render (above), so clearing here is safe — and
+  // without this a dismissed attachment resurrects on every thread-switch
+  // remount, since the keyed conversation re-seeds from these stale params.
+  useEffect(() => {
+    if (route.params?.pendingContext) {
+      navigation.setParams({ pendingContext: undefined });
+    }
+  }, [navigation, route.params?.pendingContext]);
+
+  // A prefill (debug lab) is kept in the route params: ChatConversation
+  // adopts it into state, so clearing it here would empty the composer.
+  useEffect(() => {
+    if (route.params?.prefill) {
+      navigation.setParams({ prefill: undefined, prefillId: undefined });
+    }
+  }, [navigation, route.params?.prefill]);
+
   // Reuse an untouched empty chat instead of piling up blank threads.
   const startNewChat = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    probe('chat.new-chat');
     if (thread && Object.keys(thread.nodes).length === 0) return;
     createThread(activePersonaId, activeModelId);
   };
 
   const handleShareThread = (t: ChatThread) => {
-    shareThreadLink(t.id)
+    // Push first: a thread this device never synced has no server row, so
+    // sharing it directly fails with NOT_FOUND Unknown thread.
+    shareThreadAfterSync(t.id)
       .then(({ token, url }) => {
         const baseUrl = useSessionStore.getState().baseUrl;
         const fullUrl = `${baseUrl}${url}`;
@@ -127,12 +150,16 @@ export default function ChatScreen() {
           name="reorder-two-outline"
           size={26}
           label="Open sidebar"
-          onPress={() => setHistoryOpen(true)}
+          onPress={() => {
+            probe('chat.history-open');
+            setHistoryOpen(true);
+          }}
         />
         <Pressable
           style={({ pressed }) => [styles.headerTitles, pressed && { opacity: 0.6 }]}
           onPress={() => {
             Haptics.selectionAsync();
+            probe('chat.thread-settings');
             setSettingsOpen(true);
           }}
           accessibilityRole="button"
@@ -183,6 +210,8 @@ export default function ChatScreen() {
           offline={offline}
           compactNonce={compactNonce}
           initialPendingContext={initialPendingContext}
+          initialPrefill={route.params?.prefill}
+          initialPrefillKey={route.params?.prefillId}
           onCompactDone={() => setCompacting(false)}
         />
       </KeyboardAvoidingView>
@@ -191,6 +220,7 @@ export default function ChatScreen() {
         visible={historyOpen}
         onClose={() => setHistoryOpen(false)}
         onSelectThread={(id) => {
+          probe('chat.thread-switch');
           setActiveThread(id);
           setHistoryOpen(false);
         }}
@@ -203,7 +233,9 @@ export default function ChatScreen() {
           navigation.navigate(screen);
         }}
         onExportThread={(t, format) => {
-          void exportThread(t, format);
+          exportThread(t, format).catch((e: unknown) =>
+            Alert.alert('Export failed', exportFailureMessage(e))
+          );
         }}
         onShareThread={handleShareThread}
         isSignedIn={isSignedIn}
@@ -215,6 +247,7 @@ export default function ChatScreen() {
         compacting={compacting}
         onClose={() => setSettingsOpen(false)}
         onCompact={() => {
+          probe('chat.compact');
           setCompacting(true);
           setCompactNonce((n) => n + 1);
         }}

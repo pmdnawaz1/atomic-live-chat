@@ -1,5 +1,11 @@
 # Phase 2 Plan — full feature set, architecture reconsidered
 
+> **Status (2026-11-04):** P0 batch done (§10), encryption done (§8),
+> and most P1/P2 items shipped per [`backlog.md`](backlog.md) (#8–#29,
+> except #14 partial, #25 device-only, voice blocked). This doc reads
+> future-tense as the original plan; present state is in
+> [`architecture.md`](architecture.md).
+
 This supersedes the "polish pass" milestone in `project-plan.md` §6 with a complete
 list of what a real ChatGPT/Claude-grade app needs, organized so we can
 sequence it deliberately instead of bolting features on ad hoc. Everything
@@ -77,7 +83,7 @@ this needs to be a visible, managed resource, not an invisible cliff.
 - **Real token counting**: `react-native-executorch` exposes a
   `useTokenizer` hook — use the model's *actual* tokenizer instead of a
   char-count estimate, so the budget is accurate per model.
-- **Context meter** in the chat header (e.g. "1.2k / 4k") with a warning
+- **Context meter** in the thread settings sheet (e.g. "1.2k / 4k") with a warning
   color as it fills.
 - **Trimming strategy when full**, in order of preference:
   1. Manual "Compact conversation" action — ask the model to summarize
@@ -103,9 +109,9 @@ with no visible explanation to the user.
 
 - **Viewer** (have this) — inline rendering, code blocks with copy. Add:
   table support (library already supports it, just needs enabling/styling),
-  a full-screen "Reader" mode for a single long message.
+  a full-screen "Reader" mode for a single long message (done — `chat/ReaderSheet.tsx`, see backlog F4).
 - **Editor** — the composer today is a bare `TextInput`. Add:
-  - Slash commands (`/grammar`, `/summarize`, `/explain`) that swap in a
+  - Slash commands (`/grammar`, `/summarize`, `/tldr`, `/explain`) that swap in a
     per-persona prompt template.
   - Paste-long-text auto-collapses into an attachment-style chip instead of
     flooding the bubble.
@@ -174,7 +180,7 @@ registration, or a server, because nothing is server-initiated:
 - "Model download complete."
 - Optional, opt-in: a daily/weekly check-in nudge for the Psychological
   Support persona, or a "grammar tip of the day" for the Grammar persona —
-  user-configurable in Settings, off by default.
+  user-configurable in Settings, off by default (descoped — see backlog F5).
 
 **True remote push** (server tells the app something) would require the
 accounts/sync server from `project-plan.md` §8 and is out of scope until that
@@ -223,7 +229,7 @@ FlashList and the rest.
   `expo-secure-store` (not alongside the encrypted data), plugin registered
   in `app.json` with Android auto-backup exclusion. See `store/storage.ts`.
 - **Separate "memory" store** for pinned user facts (see §2), independent
-  of any one thread's lifecycle. Still not started.
+  of any one thread's lifecycle. **Done** (`store/memoryStore.ts` + sync).
 
 **Priority: P0** for normalization (blocks §1 and §7 anyway) — **done**.
 Encryption was P1 and is now also done, ahead of the rest of that batch.
@@ -263,7 +269,7 @@ Recommended order, each step buildable/testable independently:
      real branch jump — normal back-and-forth reuses one live session).
    - Version nav (`‹1/2›`) on any message with siblings, in `MessageBubble`.
    - `ContextMeter` — real token counts via `useTokenizer`, shown in the
-     chat header (advisory budget, not an enforced cutoff — see the note on
+     thread settings sheet (advisory budget, not an enforced cutoff — see the note on
      `practicalContextTokens` in `models/catalog.ts`).
    - Streaming throttle (batch token flushes to ~15/sec instead of per-token)
      + `MessageBubble` memoized with a content-based comparator, so a

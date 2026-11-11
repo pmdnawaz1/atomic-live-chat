@@ -16,10 +16,10 @@ the full architecture and rationale.
   fallback when DuckDuckGo fails; optional user-supplied Brave/Tavily API
   key in Settings — every search call goes straight from the phone to the
   provider, never through a backend of ours
-- Zustand + MMKV for local state/persistence (chats, settings, API keys all
+- Zustand + MMKV for local state/persistence (chats, settings all
   stay on-device), encrypted at rest with a key held in the OS keychain/
-  keystore (`expo-secure-store`) — not just an on-device promise, an
-  encrypted-on-device one
+  keystore (`expo-secure-store`). Provider API keys live in SecureStore
+  directly (`src/store/apiKeys`), never in the MMKV blob
 - `src/memory`: per-message pipeline (rewrite → classify → retrieve →
   budgeted context → stream → background write-back) on one SQLite file
   via `@op-engineering/op-sqlite`, with FTS5 + vector hybrid recall and
@@ -30,32 +30,37 @@ the full architecture and rationale.
 ```
 src/
   account/      sign-in / registration UI (works against ../server; app is fully usable signed out)
-  attachments/  text-file picker → sent as context for the next reply
+  attachments/  PDF / image / text picker → files persisted in app
+                storage, text extracted on-device (render + ML Kit OCR);
+                bubbles preview the file (tap to view), Sources opens the
+                extracted text
   backup/       full backup (threads + memory + settings) to a user-chosen folder, restore/merge
-  chat/         chat UI (message list, input, streaming, canvas editor, search-results sheet,
-                per-thread settings sheet, export actions, per-turn trace viewer)
+  chat/         chat UI (message list, input, streaming, canvas editor, reader, search-results sheet,
+                per-thread settings sheet, export actions, per-turn trace viewer, history sidebar)
   browser/      in-app WebView browser (multi-tab; opened from citations/search results)
   export/       thread/message export to .md/.pdf via the native share sheet
   search/       search providers (DuckDuckGo + Bing fallback, Brave/Tavily), grounding/RAG glue,
                 fetch → extract → rank cited passages
   llm/          engine sessions: ExecuTorch builtin (useBuiltinAssistant) + llama.rn
-                fallback for user-registered GGUF files (llamaEngine)
+                fallback for user-registered GGUF files (llamaEngine),
+                history-free one-shot intent classify (classify)
   models/       model catalog + picker screen, storage meter, custom GGUF registration
   memory/       per-message pipeline: SQLite store, rewrite/classify, rolling
-                summary, budgeted context, caches, fact extraction, recall,
-                background write-back, Memory screen
+                summary, budgeted context, caches, fact extraction, hybrid +
+                graph recall, background write-back, Memory screen
   network/      offline detection hook (grounding/search pause when offline)
   notifications/ local notifications (download complete, response ready)
   onboarding/   first-run explainer, shown once
   personas/     system-prompt presets per use case (+ composer slash commands)
   settings/     persona/model/search-provider settings screen (+ pinned memory notes)
   store/        zustand stores (chat threads, settings, memory) backed by MMKV
+                (+ SecureStore API-key module with v0→v1 migration)
   sync/         accounts/sync client (dirty-queue engine, token storage, share/import)
-  navigation/   native-stack + sidebar shell (plus onboarding gate)
+  navigation/   native-stack shell (plus onboarding gate; sidebar UI is chat/ChatHistoryPanel)
   logging/      per-turn trace log (search, token budget, generation, write-back)
   theme/        light/dark theme
   types/        shared TypeScript types
-  ui/           shared primitives (Icon, Sheet, ScreenHeader, keyboard hook)
+  ui/           shared primitives (Icon, Sheet, ListGroup, ListRow, ScreenHeader, keyboard hook)
 ```
 
 `scripts/eval/` holds the response eval harness (cases, fixtures, runner,
@@ -84,10 +89,10 @@ query and classify the intent (chat / web search / memory recall / tool
 action), retrieve facts + hybrid memory + cached web results, build a fixed
 token-budget context (system → facts → summary → memories → web, shed in
 drop order), stream the reply, then write back in the background (log the
-turn, embed it, extract facts, roll the summary, enforce caps).
+turn, embed it, extract facts + graph triplets, roll the summary, enforce caps).
 
 - One SQLite file (`personal-smart-ai.sqlite`, op-sqlite): message log,
-  rolling summaries, durable facts, semantic chunks (FTS5), search /
+  rolling summaries, durable facts, semantic chunks (FTS5), graph tables, search /
   embedding / semantic caches. The same SQL runs in jest via
   `better-sqlite3` (devDependency, never bundled), including real FTS5.
 - Vector search uses `vec0` when the module is present and a capped BLOB
@@ -103,8 +108,7 @@ turn, embed it, extract facts, roll the summary, enforce caps).
   "Cached results"; dim mismatch → keyword-only recall.
 - Performance budgets live in `src/memory/budgets.test.ts` (recall over
   1000 chunks, 50-turn context build, 100-text batch embed). They guard
-  against regressions on CI — first-device-run work still includes timing
-  the pipeline on the weakest supported phone.
+  against regressions on CI.
 
 ## Running
 
@@ -142,8 +146,8 @@ npx expo start
 # 3. In another terminal, let the device reach Metro over USB
 adb -s <serial> reverse tcp:8081 tcp:8081
 
-# 4. Launch the installed dev-client build (package id com.personalsmartai.app)
-adb -s <serial> shell monkey -p com.personalsmartai.app -c android.intent.category.LAUNCHER 1
+# 4. Launch the installed build (package id com.personalsmartai.app)
+adb -s <serial> shell am start -n com.personalsmartai.app/.MainActivity
 ```
 
 Notes:
@@ -166,22 +170,63 @@ of MB) download from Hugging Face directly to the device and are cached —
 there's a progress banner while that happens. No model weights are ever
 committed to this repo.
 
-New native dependencies (`llama.rn`, `expo-document-picker`, `expo-print`,
-`expo-sharing`, `expo-notifications`, `expo-network`, `@shopify/flash-list`)
-had their versions estimated without a registry check — on a real machine run
-`npx expo install --fix` after install and let CI (`typecheck`, `lint`,
-`jest`) confirm the tree.
-
 ## Building APKs
 
-See [docs/android-build.md](../docs/android-build.md): toolchain setup under
-`.toolchain/`, `expo prebuild`, then `gradle assembleDebug` /
-`assembleRelease`. Keep the `react-native-executorch` block in
-`package.json` as committed (`backends: [xnnpack]`, `features: [llm]`,
-`libs: [opencv, phonemis]`) — the legacy C++ compiles TTS/vision sources
-unconditionally, so the libs must stay enabled. After `prebuild --clean`,
-re-apply the release `signingConfigs` block in `android/app/build.gradle`
-(generated file, gitignored) per the build doc.
+Debug APK — for device testing. Signed automatically with the debug key
+and installable directly, but it loads its JS from Metro, so Metro must
+be running and reachable (`adb reverse`, see above):
+
+```sh
+cd app
+npx expo prebuild --platform android   # generates android/ (gitignored); rerun after native dependency changes
+cd android
+./gradlew assembleDebug --max-workers=1 -x lint   # gradlew.bat on Windows
+# → app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Release APK — standalone, JS bundled at build time, no Metro needed.
+`android/` is generated, so step 2 must be re-applied after every
+`prebuild --clean`:
+
+1. Generate a keystore once (keep it OUT of git):
+   ```sh
+   keytool -genkeypair -keystore <path>/release.keystore -alias personalsmartai \
+     -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. In `android/app/build.gradle`, add a `release` block under
+   `signingConfigs` reading the keystore path + passwords from Gradle
+   properties, and point the `release` build type at
+   `signingConfigs.release`. (Property names and exact form are in
+   [docs/android-build.md](../docs/android-build.md).)
+3. Build and verify:
+   ```sh
+   cd app/android
+   ./gradlew assembleRelease --max-workers=1 -x lint   # gradlew.bat on Windows
+   # → app/build/outputs/apk/release/app-release.apk
+   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+   aapt dump badging app/build/outputs/apk/release/app-release.apk | grep native-code
+   ```
+
+Build notes:
+
+- `--max-workers=1`: the C++ compile (ExecuTorch, Reanimated, codegen)
+  exhausts 16 GB RAM with more workers (`LLVM ERROR: out of memory`).
+  Raise it only with headroom to spare.
+- On Windows, keep `GRADLE_USER_HOME` short (e.g. `D:\gh`): deep cache
+  paths break the native build (`ninja: Filename longer than 260
+characters`). If you move it, delete stale `**/.cxx` dirs so CMake
+  reconfigures with the new paths.
+- `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a` builds
+  arm64-only (faster; matches most test devices). Drop it for universal
+  APKs.
+- Keep the `react-native-executorch` block in `package.json` as
+  committed (`backends: [xnnpack]`, `features: [llm]`, `libs: [opencv,
+phonemis]`) — the legacy C++ compiles TTS/vision sources
+  unconditionally, so the libs must stay enabled.
+- Play Store uploads need an AAB (`bundleRelease`), not an APK — same
+  signing config; see [docs/android-build.md](../docs/android-build.md)
+  for the toolchain setup, proxy config, bundle, and troubleshooting.
 
 ## Notes
 
@@ -195,12 +240,11 @@ re-apply the release `signingConfigs` block in `android/app/build.gradle`
   `babel-preset-expo` auto-detects `react-native-worklets` and injects its
   Babel plugin itself — do **not** also add `react-native-worklets/plugin` to
   `babel.config.js` manually, it'll run twice.
-- Reanimated 4.6+ wants `react-native-worklets@0.12.x`, but Expo SDK 57's
-  `expo-modules-core` pins worklets to `^0.10.0`. We're on
-  `react-native-reanimated@4.5.5` + `react-native-worklets@0.10.4`, which
-  satisfies both that and `react-native-executorch`'s
-  `>=0.10.0 <0.13.0` peer range. Don't bump reanimated past the 4.5.x line
-  without also checking expo-modules-core's worklets peer range.
+- `react-native-reanimated@4.5.1` + `react-native-worklets@0.10.1`:
+  the 0.10.x line is the only one satisfying all three peer ranges
+  (reanimated wants `0.10.x`, `expo-modules-core` caps at `^0.10.0`,
+  `react-native-executorch` wants `>=0.10.0 <0.13.0`). Check all three
+  before bumping any of them.
 - `package.json` has a `"react-native-executorch": { "backends": ["xnnpack"], "features": ["llm"] }`
   block. Without it, `react-native-executorch`'s postinstall step downloads
   native binaries for _every_ backend (CoreML, MLX, Vulkan) and _every_

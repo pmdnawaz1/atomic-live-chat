@@ -22,8 +22,17 @@ import SuggestedPrompts from './SuggestedPrompts';
 import MessageActionSheet, { MessageAction } from './MessageActionSheet';
 import SearchResultsSheet from './SearchResultsSheet';
 import CanvasSheet from './CanvasSheet';
+import ReaderSheet from './ReaderSheet';
 import TraceSheet from './TraceSheet';
-import { addTurnTrace, getTraceById, TurnTrace, WebSearchTrace } from '../logging/traceLogger';
+import AttachSheet from './AttachSheet';
+import AttachmentViewerSheet, { type AttachmentViewerData } from './AttachmentViewerSheet';
+import {
+  addTurnTrace,
+  getTraceById,
+  updateTurnTraceWriteback,
+  TurnTrace,
+  WebSearchTrace,
+} from '../logging/traceLogger';
 import type { AssistantSessionValue } from '../llm/useAssistant';
 import { isCustomModelId } from '../llm/llamaEngine';
 import { buildSeed, estimatePathChars } from '../llm/seed';
@@ -31,9 +40,10 @@ import { useChatStore } from '../store/chatStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { useMemoryStore } from '../store/memoryStore';
 import { getPath, getSiblingIds, resolveDeepestLeaf, deleteBranch } from '../store/messageTree';
-import { PERSONAS, expandSlashCommand } from '../personas';
+import { PERSONAS, expandSlashCommand, getSlashCommandProblem } from '../personas';
 import { getModelById, DEFAULT_MODEL_ID } from '../models/catalog';
 import { buildGroundingContext, composePrompt } from '../search/grounding';
+import { probe, probeFail } from '../logging/probes';
 import { getMemoryDb } from '../memory/singleton';
 import { createEmbedder } from '../memory/embed';
 import { buildContext, slotBudgets } from '../memory/context';
@@ -47,16 +57,34 @@ import { scheduleWriteBack } from '../memory/background';
 import type { IntentKind } from '../memory/rewrite';
 import { SEARCH_PROVIDERS } from '../search';
 import { fetchPageText } from '../search/readability';
+import { isAbortError, newAbortError } from '../search/fetchWithTimeout';
 import { shareMessageFile } from '../export/exportThread';
-import { pickTextAttachment } from '../attachments';
-import { deleteModelFiles } from '../models/storage';
-import { notifyNow } from '../notifications';
+import { discardStagedAttachment, pickAttachment, type AttachmentKind } from '../attachments';
+import { notifyNowThenRationale } from '../notifications';
 import { getCachedDraft, setCachedDraft, clearCachedDraft } from '../store/draftCache';
 import { useTheme } from '../theme';
 import { Icon, IconButton, type IconName } from '../ui/Icon';
 import { cleanAssistantReply } from '../llm/sanitize';
 import type { RootStackParamList } from '../navigation/RootNavigator';
 import { MessageNode, PersonaId, SearchProviderId, SearchResult } from '../types';
+import {
+  buildRankedPageBlock,
+  buildSnippetContextBlock,
+  buildTurnTrace,
+  buildWebSearchTrace,
+  canStartTurn,
+  citationsWithinBudget,
+  compactBlockReason,
+  failedTurnTraceId,
+  fitAttachmentToBudget,
+  formatSearchError,
+  groundingBudgetChars,
+  isResumingTurn,
+  needsPendingContextConfirm,
+  shouldGroundTurn,
+  shouldStickToBottom,
+  sumSlotTokens,
+} from './chatLogic';
 
 export interface SessionRequest {
   seed: ReturnType<typeof buildSeed>;
@@ -65,9 +93,14 @@ export interface SessionRequest {
   prefillInput?: string;
 }
 
-interface PendingContext {
+export interface PendingContext {
   label: string;
   block: string;
+  /** File kind when staged from the attachment picker (absent for page/canvas context). */
+  kind?: AttachmentKind;
+  /** Persisted file + thumbnail URIs (picker attachments only). */
+  file?: string;
+  thumb?: string;
 }
 
 /** What the reply is waiting on before its first token, shown under the typing dot. */
@@ -90,11 +123,13 @@ export default function AssistantSession({
   autoSend,
   targetNodeId,
   prefillInput,
+  prefillKey,
   searchProviderId,
   apiKey,
   offline,
   compactNonce,
-  initialPendingContext,
+  pendingContext,
+  onPendingContextChange,
   onCompactDone,
   onRebuildSession,
 }: {
@@ -106,11 +141,15 @@ export default function AssistantSession({
   autoSend?: string;
   targetNodeId?: string;
   prefillInput?: string;
+  /** Changes whenever a new prefill is pushed in, so the same text can be sent twice. */
+  prefillKey?: number;
   searchProviderId: SearchProviderId;
   apiKey?: string;
   offline: boolean;
   compactNonce: number;
-  initialPendingContext?: PendingContext;
+  /** Staged attachment/page/canvas context, owned by ChatConversation so it survives rebuilds. */
+  pendingContext: PendingContext | null;
+  onPendingContextChange: (next: PendingContext | null) => void;
   onCompactDone: () => void;
   onRebuildSession: (request: SessionRequest) => void;
 }) {
@@ -131,33 +170,52 @@ export default function AssistantSession({
   const pinnedNotes = useMemoryStore((s) => s.pinnedNotes);
 
   const persona = PERSONAS[personaId];
-  const { isReady, error, downloadProgress, sendMessage, stop, modelLabel } = session;
+  const { isReady, error, downloadProgress, sendMessage, stop, modelLabel, classify } = session;
 
   const [input, setInput] = useState(prefillInput ?? getCachedDraft(threadId) ?? draft ?? '');
+  // A prefill that arrives while the composer is already mounted (the debug
+  // lab pushes a question into the chat) must land in the input, not only in
+  // the initial state. The key changes per push, so the same question can be
+  // sent again.
+  const lastPrefillKey = useRef(prefillKey);
+  useEffect(() => {
+    if (prefillInput && prefillKey !== lastPrefillKey.current) {
+      lastPrefillKey.current = prefillKey;
+      setInput(prefillInput);
+    }
+  }, [prefillInput, prefillKey]);
   const [sending, setSending] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false);
   const [turnStatus, setTurnStatus] = useState<TurnStatus>(null);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
+  // Set when the globe is switched on with a draft ready: the next send
+  // searches even when the turn classifies as plain chat. Consumed per send.
+  const [forceNextSearch, setForceNextSearch] = useState(false);
   const [actionSheetFor, setActionSheetFor] = useState<MessageNode | null>(null);
-  const [pendingContext, setPendingContext] = useState<PendingContext | null>(
-    initialPendingContext ?? null
-  );
-  const [searchSheet, setSearchSheet] = useState<{ query: string; results: SearchResult[] } | null>(
-    null
-  );
+  const [searchSheet, setSearchSheet] = useState<{
+    query: string;
+    results: SearchResult[];
+    error?: string;
+  } | null>(null);
   const [searching, setSearching] = useState(false);
   const [canvas, setCanvas] = useState<{ title: string; text: string; language?: string } | null>(
     null
   );
+  const [reader, setReader] = useState<{ title: string; text: string } | null>(null);
+  const [viewer, setViewer] = useState<AttachmentViewerData | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
+  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const listRef = useRef<FlashListRef<MessageNode>>(null);
   const autoSentRef = useRef(false);
   const download = session.download;
 
   // Cancel = stop the transfer and throw away the partial file, so the next
   // attempt starts clean. Pause (below, in the banner) keeps the partial file.
+  // The engine primitive reaps partials only (never complete weights) once
+  // the abort lands — no fixed sleep, no race with a quick resume.
   const cancelDownload = () => {
     if (!download) return;
     Alert.alert('Cancel download?', `The partly downloaded ${modelLabel} will be removed.`, [
@@ -166,12 +224,7 @@ export default function AssistantSession({
         text: 'Cancel download',
         style: 'destructive',
         onPress: () => {
-          download.pause();
-          const config = getModelById(modelId)?.config;
-          // Give the aborted transfer a moment to release its file handles.
-          setTimeout(() => {
-            if (config) void deleteModelFiles(config).catch(() => undefined);
-          }, 500);
+          void download.cancel().catch(() => undefined);
         },
       },
     ]);
@@ -179,18 +232,42 @@ export default function AssistantSession({
   const readyRef = useRef(isReady);
   const draftRef = useRef(input);
   const compactHandledRef = useRef(0);
+  // Synchronous turn guard: rapid taps can re-enter before `sending` state flips.
+  const sendingRef = useRef(false);
+  // Set by Stop so a turn stuck in search/prepare aborts instead of generating.
+  const stopRequestedRef = useRef(false);
+  // Fresh per turn: aborting it rejects in-flight search/page fetches at once.
+  const abortRef = useRef<AbortController | null>(null);
+  // Last failed turn, for the inline retry banner (no error node is persisted).
+  const [failedTurn, setFailedTurn] = useState<{
+    text: string;
+    parentId: string | null;
+    regen: boolean;
+  } | null>(null);
+  // Auto-scroll sticks only while the user is near the bottom of the list.
+  const stickToBottomRef = useRef(true);
 
   const path = thread ? getPath(thread, thread.activeLeafId) : [];
   const groundingArmed = groundingOn && !offline;
 
-  const scrollToEnd = () => {
+  const scrollToEnd = (force = false) => {
+    if (!force && !stickToBottomRef.current) return;
     requestAnimationFrame(() => listRef.current?.scrollToEnd({ animated: true }));
   };
 
   const handleScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
-    setShowJump(contentSize.height - (contentOffset.y + layoutMeasurement.height) > 240);
+    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    stickToBottomRef.current = shouldStickToBottom(distanceFromBottom);
+    setShowJump(!stickToBottomRef.current);
   };
+
+  const handleStop = useCallback(() => {
+    probe('chat.stop');
+    abortRef.current?.abort();
+    stopRequestedRef.current = true;
+    stop?.();
+  }, [stop]);
 
   const openUrl = useCallback(
     (url: string) => {
@@ -201,8 +278,32 @@ export default function AssistantSession({
 
   const openCanvas = useCallback((content: string, language?: string) => {
     Haptics.selectionAsync();
+    probe('chat.canvas-open', true, language ?? 'text');
     setCanvas({ title: language ? `${language} snippet` : 'Snippet', text: content, language });
   }, []);
+
+  const openReader = useCallback((title: string, content: string) => {
+    Haptics.selectionAsync();
+    probe('chat.reader-open');
+    setReader({ title, text: content });
+  }, []);
+
+  const openAttachment = useCallback(
+    (a: NonNullable<MessageNode['attachment']>, view: 'file' | 'text') => {
+      if (view === 'file' && (a.kind === 'image' || a.kind === 'pdf') && a.file) {
+        Haptics.selectionAsync();
+        probe('chat.reader-open', true, `viewer:${a.kind}`);
+        setViewer(
+          a.kind === 'image'
+            ? { kind: 'image', title: a.label, uri: a.file }
+            : { kind: 'pdf', title: a.label, fileUri: a.file }
+        );
+        return;
+      }
+      openReader(a.label, a.block);
+    },
+    [openReader]
+  );
 
   // Only a transfer we actually watched counts as a download: a cached model
   // also reports progress 1 when it loads, which used to fire "Download
@@ -218,7 +319,7 @@ export default function AssistantSession({
     if (isReady && !readyRef.current && !isCustomModelId(modelId)) {
       markModelDownloaded(modelId);
       if (sawDownloadRef.current && AppState.currentState !== 'active') {
-        void notifyNow('Download complete', `${modelLabel} is ready to chat.`);
+        void notifyNowThenRationale('Download complete', `${modelLabel} is ready to chat.`);
       }
       sawDownloadRef.current = false;
     }
@@ -268,7 +369,9 @@ export default function AssistantSession({
    * the semantic cache, ground when needed, and assemble the budgeted prompt.
    */
   const preparePrompt = async (
-    text: string
+    text: string,
+    forcedSearch = false,
+    signal?: AbortSignal
   ): Promise<{
     promptText: string;
     citations?: SearchResult[];
@@ -291,18 +394,31 @@ export default function AssistantSession({
       db,
       embedder: pipelineEmbedder,
       sessionId: threadId,
+      // Absent until the engine is ready (or on engines without one-shot
+      // support) — planTurn then runs rules-only, by design.
+      llmClassify: classify,
     });
+    // Stopped while planning (e.g. during the one-shot classify call): exit
+    // before spending anything on search or generation.
+    if (signal?.aborted) throw newAbortError('Turn stopped');
 
     const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
     const seedTokens = Math.ceil(estimatePathChars(path) / 4);
     const room = Math.max(512, model.practicalContextTokens - seedTokens);
 
-    const semanticHit = await checkSemanticCache({
-      db,
-      embedder: pipelineEmbedder,
-      query: plan.rewritten,
-      intent: plan.intent,
-    });
+    // Armed + needed: the toggle alone must not search every turn, and
+    // intent alone must never search while the toggle is off.
+    const shouldGround = shouldGroundTurn(groundingArmed, plan.intent ?? 'chat', forcedSearch);
+    // A grounded turn always searches: a cached citation-less reply must not
+    // stand in for live results. Ungrounded turns may take the fast path.
+    const semanticHit = shouldGround
+      ? undefined
+      : await checkSemanticCache({
+          db,
+          embedder: pipelineEmbedder,
+          query: plan.rewritten,
+          intent: plan.intent,
+        });
     if (semanticHit) {
       return {
         promptText: '',
@@ -320,39 +436,50 @@ export default function AssistantSession({
 
     let citations: SearchResult[] | undefined;
     let citationsStale = false;
+    let citationsSnippetOnly = false;
     let contextBlock: string | undefined;
     let searchFailed: string | undefined;
+    let webStart = 0;
+    let webEnd = 0;
 
-    const shouldGround = groundingArmed || plan.intent === 'web_search';
     if (shouldGround) {
       setTurnStatus('searching');
+      webStart = Date.now();
       try {
         // Every grounding char is prompt the phone must prefill before the
         // first token (~25 tok/s on a 1.2B model). The block is a ranked
-        // fact sheet rather than raw page heads, so the web slot suffices.
-        const webChars = slotBudgets(room).web * 4;
+        // fact sheet rather than raw page heads, sized to the web slot.
         const grounding = await buildGroundingContext(
           plan.rewritten,
           searchProviderId,
           apiKey,
           4,
-          Math.max(800, webChars),
+          groundingBudgetChars(room),
           {
             db: db ?? undefined,
             embedder: pipelineEmbedder,
             offline,
+            signal,
             onStage: () => setTurnStatus('reading'),
           }
         );
         if (grounding.contextBlock) {
+          probe('search.grounding', true, searchProviderId);
           citations = grounding.results;
           citationsStale = grounding.stale;
+          citationsSnippetOnly = grounding.snippetOnly;
           contextBlock = grounding.contextBlock;
         } else {
           searchFailed = grounding.error || 'no results';
+          probe('search.grounding', false, searchFailed);
         }
       } catch (e) {
+        // User stop: propagate so the turn exits silently instead of
+        // recording a failure or streaming a reply nobody asked for.
+        if (isAbortError(e)) throw e;
         searchFailed = (e as Error).message;
+      } finally {
+        webEnd = Date.now();
       }
     }
 
@@ -368,25 +495,38 @@ export default function AssistantSession({
       memories: plan.memories,
       webBlock: contextBlock,
     });
+    // The model never saw a dropped web slot, so its citations must go too.
+    citations = citationsWithinBudget(citations, ctx.webBlock);
+    if (!citations) {
+      citationsStale = false;
+      citationsSnippetOnly = false;
+    }
     const promptText = composePrompt({
       question: text,
       contextBlock: ctx.webBlock,
       pinnedNotes: ctx.pinnedFacts,
       summary: ctx.summary,
       memories: ctx.memories,
-      attachment: pendingContext?.block,
+      attachment: fitAttachmentToBudget(
+        pendingContext?.block,
+        ctx.totalTokens,
+        slotBudgets(room).cap
+      ),
       searchFailed,
+      stale: citationsStale,
     });
 
     const webTrace: WebSearchTrace | null = shouldGround
-      ? {
+      ? buildWebSearchTrace({
           provider: searchProviderId,
           query: plan.rewritten,
           resultsCount: citations?.length ?? 0,
           stale: citationsStale,
-          latencyMs: 0,
+          snippetOnly: citationsSnippetOnly,
+          startedAt: webStart,
+          endedAt: webEnd,
           error: searchFailed,
-        }
+        })
       : null;
 
     return {
@@ -404,12 +544,33 @@ export default function AssistantSession({
     };
   };
 
+  /**
+   * Model summarizer for rolling summaries: one background generation,
+   * accumulated. It only runs while the model is loaded and idle — otherwise
+   * it throws and `summarizeAsync` falls back to the extractive summary, so a
+   * busy or missing model never breaks the turn or delays a reply.
+   */
+  const llmSummarize = useCallback(
+    async (prompt: string): Promise<string> => {
+      if (!sendMessage || !isReady || sendingRef.current) {
+        throw new Error('model unavailable for summary');
+      }
+      let acc = '';
+      await sendMessage(prompt, (token) => {
+        acc += token;
+      });
+      return acc;
+    },
+    [sendMessage, isReady]
+  );
+
   /** Pipeline step 6: persist the turn off the interaction path. Never blocks the UI. */
   const persistTurn = (
     userText: string,
     assistantText: string,
     intent?: IntentKind,
-    rewritten?: string
+    rewritten?: string,
+    traceId?: string
   ) => {
     const db = getMemoryDb();
     if (!db) return;
@@ -423,30 +584,75 @@ export default function AssistantSession({
           reply: assistantText,
         });
       }
-      await writeBackTurn({
+      const res = await writeBackTurn({
         db,
         embedder: pipelineEmbedder,
         sessionId: threadId,
         userText,
         assistantText,
+        llmSummarize,
       });
+      // The trace was written before this background task ran: patch its
+      // writeback section with what actually happened.
+      if (traceId) {
+        updateTurnTraceWriteback(traceId, {
+          messageLogged: true,
+          factsLearned: res.learned.map((f) => `${f.key}: ${f.value}`),
+          summaryRolled: res.rolledSummary,
+        });
+      }
+    });
+  };
+
+  /** Regen persistence: the user turn is already logged — persist the new reply only. */
+  const persistRegeneratedReply = (assistantText: string, traceId?: string) => {
+    const db = getMemoryDb();
+    if (!db) return;
+    scheduleWriteBack(async () => {
+      const res = await writeBackTurn({
+        db,
+        embedder: pipelineEmbedder,
+        sessionId: threadId,
+        userText: '',
+        assistantText,
+        llmSummarize,
+        skipUserSide: true,
+      });
+      if (traceId) {
+        updateTurnTraceWriteback(traceId, {
+          messageLogged: true,
+          factsLearned: res.learned.map((f) => `${f.key}: ${f.value}`),
+          summaryRolled: res.rolledSummary,
+        });
+      }
     });
   };
 
   const runNewTurn = async (text: string, parentId: string | null) => {
-    if (!sendMessage) return;
+    if (!sendMessage || sendingRef.current) return;
+    sendingRef.current = true;
+    stopRequestedRef.current = false;
+    setFailedTurn(null);
     setSending(true);
     setWaitingForFirstToken(true);
     let succeeded = false;
     const startTime = Date.now();
     try {
-      const prep = await preparePrompt(text);
+      const forcedSearch = forceNextSearch;
+      setForceNextSearch(false);
+      const turnAbort = new AbortController();
+      abortRef.current = turnAbort;
+      const prep = await preparePrompt(text, forcedSearch, turnAbort.signal);
+      // Stop during search/prepare: abort before creating a node or generating.
+      if (stopRequestedRef.current) return;
 
       const assistantId = addMessage(threadId, parentId, {
         role: 'assistant',
         content: '',
         citations: prep.citations,
         citationsStale: prep.citationsStale,
+        // Same staged context the reply was grounded on: surfaces in Sources.
+        attachment: pendingContext ?? undefined,
       });
       setStreamingMessageId(assistantId);
       let finalText: string;
@@ -459,11 +665,12 @@ export default function AssistantSession({
         finalText = await streamInto(prep.promptText, assistantId);
       }
       succeeded = true;
-      setPendingContext(null);
-      persistTurn(text, finalText, prep.intent, prep.rewritten);
+      onPendingContextChange(null);
+      persistTurn(text, finalText, prep.intent, prep.rewritten, assistantId);
 
       const durationMs = Date.now() - startTime;
       const estTokens = Math.ceil(finalText.length / 4);
+      probe('chat.stream-done', true, `${estTokens} tok`);
       addTurnTrace({
         id: assistantId,
         threadId,
@@ -477,10 +684,10 @@ export default function AssistantSession({
         webSearch: prep.webTrace ?? null,
         tokenBudget: {
           maxTokens: prep.room ?? 4096,
-          systemTokens: estimatePathChars([]) / 4,
-          factsTokens: (prep.ctx?.pinnedFacts.length ?? 0) * 10,
+          systemTokens: (prep.ctx?.systemPrompt.length ?? 0) / 4,
+          factsTokens: sumSlotTokens(prep.ctx?.pinnedFacts),
           summaryTokens: prep.ctx?.summary ? prep.ctx.summary.length / 4 : 0,
-          memoriesTokens: (prep.ctx?.memories.length ?? 0) * 15,
+          memoriesTokens: sumSlotTokens(prep.ctx?.memories),
           webTokens: prep.ctx?.webBlock ? prep.ctx.webBlock.length / 4 : 0,
           totalPromptTokens: prep.ctx?.totalTokens ?? 0,
           droppedSlots: prep.ctx?.dropped ?? [],
@@ -501,13 +708,14 @@ export default function AssistantSession({
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
+      // User pressed Stop: silent exit, finally still resets the UI.
+      if (isAbortError(e)) return;
       const errMsg = (e as Error).message;
-      const errId = addMessage(threadId, parentId, {
-        role: 'assistant',
-        content: `Something went wrong: ${errMsg}`,
-      });
+      probeFail('chat.stream-done', e);
+      // No error node: "Something went wrong" text must not reseed future turns.
+      setFailedTurn({ text, parentId, regen: false });
       addTurnTrace({
-        id: errId,
+        id: failedTurnTraceId(threadId, startTime),
         threadId,
         timestamp: startTime,
         originalQuery: text,
@@ -538,6 +746,7 @@ export default function AssistantSession({
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {
+      sendingRef.current = false;
       setSending(false);
       setWaitingForFirstToken(false);
       setTurnStatus(null);
@@ -546,7 +755,7 @@ export default function AssistantSession({
       // Checked at completion, not at send time — the user is always in the
       // app when they hit send, so the old check could never be true.
       if (succeeded && AppState.currentState !== 'active') {
-        void notifyNow('Response ready', 'Your reply finished generating.');
+        void notifyNowThenRationale('Response ready', 'Your reply finished generating.');
       }
     }
   };
@@ -560,12 +769,34 @@ export default function AssistantSession({
     if (autoSend && targetNodeId && isReady && !autoSentRef.current) {
       autoSentRef.current = true;
       (async () => {
+        sendingRef.current = true;
+        stopRequestedRef.current = false;
+        const turnAbort = new AbortController();
+        abortRef.current = turnAbort;
+        setFailedTurn(null);
         setSending(true);
         setWaitingForFirstToken(true);
         setStreamingMessageId(targetNodeId);
+        const startTime = Date.now();
         try {
-          const { promptText, citations, citationsStale, semanticReply, intent, rewritten } =
-            await preparePrompt(autoSend);
+          const {
+            promptText,
+            citations,
+            citationsStale,
+            semanticReply,
+            intent,
+            rewritten,
+            planFacts,
+            planMemories,
+            summaryUsed,
+            webTrace,
+            ctx,
+            room,
+          } = await preparePrompt(autoSend, false, turnAbort.signal);
+          if (stopRequestedRef.current) {
+            deleteBranchAction(threadId, targetNodeId);
+            return;
+          }
           if (citations?.length)
             setMessageCitations(threadId, targetNodeId, citations, citationsStale);
           let finalText: string;
@@ -576,15 +807,74 @@ export default function AssistantSession({
           } else {
             finalText = await streamInto(promptText, targetNodeId);
           }
-          persistTurn(autoSend, finalText, intent, rewritten);
+          persistRegeneratedReply(finalText, targetNodeId);
+          addTurnTrace(
+            buildTurnTrace({
+              id: targetNodeId,
+              threadId,
+              timestamp: startTime,
+              durationMs: Date.now() - startTime,
+              originalQuery: autoSend,
+              rewrittenQuery: rewritten ?? autoSend,
+              intent: intent ?? 'chat',
+              recalledFacts: planFacts ?? [],
+              recalledMemories: planMemories ?? [],
+              summaryUsed: summaryUsed ?? false,
+              webSearch: webTrace ?? null,
+              room: room ?? 4096,
+              systemTokens: (ctx?.systemPrompt.length ?? 0) / 4,
+              ctx,
+              finalText,
+              semanticCacheHit: semanticReply !== undefined,
+            })
+          );
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
-          updateMessageContent(
+          // User pressed Stop: drop the empty husk and exit silently.
+          if (isAbortError(e)) {
+            deleteBranchAction(threadId, targetNodeId);
+            return;
+          }
+          const errMsg = (e as Error).message;
+          probeFail('chat.stream-done', e);
+          // Drop the empty target node so error text never reseeds future turns.
+          const failedNodes = useChatStore.getState().threads.find((t) => t.id === threadId)?.nodes;
+          const userNodeId = failedNodes?.[targetNodeId]?.parentId ?? null;
+          deleteBranchAction(threadId, targetNodeId);
+          setFailedTurn({ text: autoSend, parentId: userNodeId, regen: true });
+          addTurnTrace({
+            id: failedTurnTraceId(threadId, startTime),
             threadId,
-            targetNodeId,
-            `Something went wrong: ${(e as Error).message}`
-          );
+            timestamp: startTime,
+            originalQuery: autoSend,
+            rewrittenQuery: autoSend,
+            intent: 'chat',
+            recalledFacts: [],
+            recalledMemories: [],
+            summaryUsed: false,
+            webSearch: null,
+            tokenBudget: {
+              maxTokens: 4096,
+              systemTokens: 0,
+              factsTokens: 0,
+              summaryTokens: 0,
+              memoriesTokens: 0,
+              webTokens: 0,
+              totalPromptTokens: 0,
+              droppedSlots: [],
+            },
+            generation: {
+              durationMs: Date.now() - startTime,
+              tokensCount: 0,
+              tokensPerSec: 0,
+              semanticCacheHit: false,
+            },
+            writeback: { messageLogged: false, factsLearned: [], summaryRolled: false },
+            error: errMsg,
+          });
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         } finally {
+          sendingRef.current = false;
           setSending(false);
           setWaitingForFirstToken(false);
           setTurnStatus(null);
@@ -602,14 +892,23 @@ export default function AssistantSession({
     if (compactNonce > 0 && compactNonce !== compactHandledRef.current && thread) {
       compactHandledRef.current = compactNonce;
       void (async () => {
-        if (!sendMessage || sending) {
+        const sender = sendMessage;
+        const blocked = compactBlockReason({
+          ready: !!sender,
+          sending,
+          pathLength: path.length,
+        });
+        if (blocked || !sender) {
+          Alert.alert(
+            blocked === 'busy' ? 'Still working' : 'Nothing to compact yet',
+            blocked === 'busy'
+              ? 'Wait for the current reply to finish before compacting.'
+              : 'This chat is too short to summarize.'
+          );
           onCompactDone();
           return;
         }
-        if (path.length < 4) {
-          onCompactDone();
-          return;
-        }
+        sendingRef.current = true;
         setSending(true);
         try {
           const transcript = path
@@ -618,7 +917,7 @@ export default function AssistantSession({
             .join('\n\n')
             .slice(-8000);
           let acc = '';
-          await sendMessage(
+          await sender(
             `Summarize this conversation in a few sentences, keeping names, decisions, and open questions. Reply with only the summary:\n\n${transcript}`,
             (token) => {
               acc += token;
@@ -630,7 +929,12 @@ export default function AssistantSession({
           }
         } catch {
           // Leave history untouched on failure.
+          Alert.alert(
+            'Compact failed',
+            'Could not summarize this chat. Your history is unchanged.'
+          );
         } finally {
+          sendingRef.current = false;
           setSending(false);
           onCompactDone();
         }
@@ -645,23 +949,45 @@ export default function AssistantSession({
   );
 
   const handleSend = async () => {
+    if (sendingRef.current) return;
+    probe('chat.send');
+    const problem = getSlashCommandProblem(input.trim());
+    if (problem) {
+      Alert.alert('Slash command needs text', problem.hint);
+      return;
+    }
     const text = expandSlashCommand(input.trim());
     if (!text || !thread) return;
     setInput('');
     draftRef.current = '';
     clearDraft(threadId);
     clearCachedDraft(threadId);
-    const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: text });
-    scrollToEnd();
+    const userId = addMessage(threadId, thread.activeLeafId, {
+      role: 'user',
+      content: text,
+      attachment: pendingContext ?? undefined,
+    });
+    scrollToEnd(true);
     await runNewTurn(text, userId);
   };
 
   const handlePickSuggestion = (prompt: string) => {
     if (!thread) return;
+    probe('chat.suggestion-pick', true, prompt.slice(0, 60));
+    if (!canStartTurn(isReady, sendingRef.current)) {
+      // Before the model loads there is nothing to answer yet: keep the
+      // prompt in the composer instead of orphaning a user message.
+      if (!isReady) handleChangeInput(prompt);
+      return;
+    }
     clearCachedDraft(threadId);
-    const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: prompt });
-    scrollToEnd();
-    runNewTurn(prompt, userId);
+    const userId = addMessage(threadId, thread.activeLeafId, {
+      role: 'user',
+      content: prompt,
+      attachment: pendingContext ?? undefined,
+    });
+    scrollToEnd(true);
+    void runNewTurn(prompt, userId);
   };
 
   const handleEdit = (node: MessageNode) => {
@@ -674,7 +1000,8 @@ export default function AssistantSession({
   };
 
   const handleRegenerate = (node: MessageNode) => {
-    if (!thread || !node.parentId) return;
+    if (!thread || !node.parentId || sending) return;
+    probe('chat.regenerate');
     const userNode = thread.nodes[node.parentId];
     if (!userNode) return;
     const newAssistantId = addMessage(threadId, userNode.id, { role: 'assistant', content: '' });
@@ -687,7 +1014,8 @@ export default function AssistantSession({
 
   const handleSwitchSibling = useCallback(
     (node: MessageNode, direction: -1 | 1) => {
-      if (!thread) return;
+      if (!thread || sendingRef.current) return;
+      probe('chat.version-nav');
       const siblings = getSiblingIds(thread, node.id);
       const index = siblings.indexOf(node.id);
       const nextIndex = index + direction;
@@ -701,6 +1029,24 @@ export default function AssistantSession({
     [thread, threadId, switchToSibling, onRebuildSession]
   );
 
+  const handleRetryFailedTurn = () => {
+    const failed = failedTurn;
+    if (!failed || !thread || sendingRef.current) return;
+    setFailedTurn(null);
+    if (failed.regen) {
+      const userNode = failed.parentId ? thread.nodes[failed.parentId] : undefined;
+      if (!userNode) return;
+      const newAssistantId = addMessage(threadId, userNode.id, { role: 'assistant', content: '' });
+      onRebuildSession({
+        seed: buildSeed(thread, userNode.parentId),
+        autoSend: userNode.content,
+        targetNodeId: newAssistantId,
+      });
+    } else {
+      void runNewTurn(failed.text, failed.parentId);
+    }
+  };
+
   const handleDelete = (node: MessageNode) => {
     if (!thread) return;
     const result = deleteBranch(thread, node.id);
@@ -710,44 +1056,77 @@ export default function AssistantSession({
     }
   };
 
-  const handleSearchWeb = async (node: MessageNode) => {
-    const query = node.content;
+  const runSearch = async (query: string) => {
+    probe('chat.search-sheet', true, query.slice(0, 60));
     setSearchSheet({ query, results: [] });
     setSearching(true);
     try {
       const provider = SEARCH_PROVIDERS[searchProviderId];
       const results = await provider.search(query, apiKey);
+      probe('search.grounding', true, `${results.length} results`);
       setSearchSheet({ query, results });
-    } catch {
-      setSearchSheet({ query, results: [] });
+    } catch (e) {
+      probeFail('search.grounding', e);
+      setSearchSheet({ query, results: [], error: formatSearchError(e) });
     } finally {
       setSearching(false);
     }
   };
 
-  const handleAttach = async () => {
-    const attachment = await pickTextAttachment();
-    if (attachment) {
-      setPendingContext(attachment);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  const handleSearchWeb = async (node: MessageNode) => {
+    await runSearch(node.content);
+  };
+
+  // Staged context is never silently discarded: replacing it needs a tap.
+  const applyPendingContext = (next: PendingContext) => {
+    const current = pendingContext;
+    if (needsPendingContextConfirm(current)) {
+      Alert.alert('Replace staged context?', `"${current!.label}" is already attached.`, [
+        { text: 'Keep existing', style: 'cancel' },
+        {
+          text: 'Replace',
+          onPress: () => {
+            if (current) discardStagedAttachment(current);
+            onPendingContextChange(next);
+          },
+        },
+      ]);
+    } else {
+      onPendingContextChange(next);
+    }
+  };
+
+  const handleAttach = async (kind: AttachmentKind) => {
+    if (attaching) return;
+    setAttaching(true);
+    try {
+      const attachment = await pickAttachment(kind);
+      if (attachment) {
+        applyPendingContext(attachment);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } finally {
+      setAttaching(false);
     }
   };
 
   const handleUseAsContext = async (result: SearchResult) => {
+    const query = searchSheet?.query ?? result.title;
     setSearchSheet(null);
     try {
-      const body = await fetchPageText(result.url, 2000);
-      setPendingContext({
-        label: result.title,
-        block: `Saved page for context — ${result.title} (${result.url}):\n${body}`,
-      });
-    } catch {
-      setPendingContext({
-        label: result.title,
-        block: `Saved reference — ${result.title} (${result.url}): ${result.snippet}`,
-      });
+      // Rank the page's passages against the search query: the raw head is
+      // mostly navigation and banners.
+      const page = await fetchPageText(result.url, 12000);
+      applyPendingContext(buildRankedPageBlock(result, page, query, 2000));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    } catch (e) {
+      applyPendingContext(buildSnippetContextBlock(result));
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      Alert.alert(
+        'Could not read the full page',
+        `Using the search snippet instead. (${formatSearchError(e)})`
+      );
     }
-    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
   };
 
   const buildActions = (node: MessageNode): MessageAction[] => {
@@ -756,7 +1135,10 @@ export default function AssistantSession({
         key: 'copy',
         label: 'Copy',
         icon: 'copy-outline',
-        onPress: () => Clipboard.setStringAsync(node.content),
+        onPress: () => {
+          probe('chat.copy');
+          void Clipboard.setStringAsync(node.content);
+        },
       },
       {
         key: 'export',
@@ -783,7 +1165,7 @@ export default function AssistantSession({
         }
       );
     }
-    if (node.role === 'assistant') {
+    if (node.role === 'assistant' && !sending) {
       actions.push({
         key: 'regenerate',
         label: 'Regenerate',
@@ -792,52 +1174,15 @@ export default function AssistantSession({
       });
     }
     const trace = getTraceById(node.id);
-    if (trace || node.role === 'assistant') {
+    if (trace) {
       actions.push({
         key: 'trace',
         label: 'View execution trace',
         icon: 'analytics-outline',
-        onPress: () =>
-          setViewTrace(
-            trace ?? {
-              id: node.id,
-              threadId,
-              timestamp: node.createdAt,
-              originalQuery: node.content,
-              rewrittenQuery: node.content,
-              intent: 'chat',
-              recalledFacts: [],
-              recalledMemories: [],
-              summaryUsed: false,
-              webSearch: node.citations?.length
-                ? {
-                    provider: searchProviderId,
-                    query: node.content,
-                    resultsCount: node.citations.length,
-                    stale: !!node.citationsStale,
-                    latencyMs: 0,
-                  }
-                : null,
-              tokenBudget: {
-                maxTokens: 4096,
-                systemTokens: 0,
-                factsTokens: 0,
-                summaryTokens: 0,
-                memoriesTokens: 0,
-                webTokens: 0,
-                totalPromptTokens: 0,
-                droppedSlots: [],
-              },
-              generation: {
-                durationMs: 0,
-                tokensCount: Math.ceil(node.content.length / 4),
-                tokensPerSec: 0,
-                semanticCacheHit: false,
-              },
-              writeback: { messageLogged: true, factsLearned: [], summaryRolled: false },
-              error: null,
-            }
-          ),
+        onPress: () => {
+          probe('chat.trace-view');
+          setViewTrace(trace);
+        },
       });
     }
     actions.push({
@@ -852,7 +1197,7 @@ export default function AssistantSession({
 
   if (!thread) return null;
 
-  const resuming = (!!autoSend || !!targetNodeId) && !isReady && !error;
+  const resuming = isResumingTurn({ autoSend, targetNodeId, isReady, error });
   const status = turnStatus ? STATUS_LABEL[turnStatus] : undefined;
 
   return (
@@ -927,42 +1272,59 @@ export default function AssistantSession({
             renderItem={({ item }) => {
               const siblings = getSiblingIds(thread, item.id);
               const isAssistant = item.role === 'assistant';
+              const attachment = item.attachment;
               return (
                 <MessageBubble
                   message={item}
-                  isStreaming={item.id === streamingMessageId}
+                  // First token flips waiting off: before that the footer's
+                  // indicator owns the "working" state, so the bubble must not
+                  // pulse a second dot through the whole prefill.
+                  isStreaming={item.id === streamingMessageId && !waitingForFirstToken}
                   onLongPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                     setActionSheetFor(item);
                   }}
                   onOpenUrl={openUrl}
                   onOpenCanvas={openCanvas}
+                  onOpenReader={isAssistant ? () => openReader('Reader', item.content) : undefined}
+                  onOpenAttachment={attachment?.block ? openAttachment : undefined}
                   onRegenerate={isAssistant && !sending ? () => handleRegenerate(item) : undefined}
-                  onShare={isAssistant ? () => void shareMessageFile(item) : undefined}
+                  onShare={
+                    isAssistant
+                      ? () => {
+                          probe('chat.share-message');
+                          void shareMessageFile(item);
+                        }
+                      : undefined
+                  }
                   versionIndex={siblings.length > 1 ? siblings.indexOf(item.id) : undefined}
                   versionCount={siblings.length > 1 ? siblings.length : undefined}
-                  onPrevVersion={() => handleSwitchSibling(item, -1)}
-                  onNextVersion={() => handleSwitchSibling(item, 1)}
+                  onPrevVersion={sending ? undefined : () => handleSwitchSibling(item, -1)}
+                  onNextVersion={sending ? undefined : () => handleSwitchSibling(item, 1)}
                 />
               );
             }}
             contentContainerStyle={styles.messages}
-            onContentSizeChange={scrollToEnd}
+            onContentSizeChange={() => scrollToEnd()}
             onScroll={handleScroll}
             scrollEventThrottle={16}
             ListFooterComponent={
-              waitingForFirstToken ? (
-                <TypingIndicator label={status?.label} icon={status?.icon} />
+              waitingForFirstToken || resuming ? (
+                <TypingIndicator
+                  label={waitingForFirstToken ? status?.label : `Loading ${modelLabel}…`}
+                  icon={waitingForFirstToken ? status?.icon : undefined}
+                  showElapsed
+                />
               ) : null
             }
           />
-          {showJump && !waitingForFirstToken && (
+          {showJump && !waitingForFirstToken && !resuming && (
             <Pressable
               style={[
                 styles.jumpButton,
                 { backgroundColor: theme.bgElevated, borderColor: theme.border },
               ]}
-              onPress={scrollToEnd}
+              onPress={() => scrollToEnd(true)}
               accessibilityRole="button"
               accessibilityLabel="Jump to latest message"
             >
@@ -972,21 +1334,61 @@ export default function AssistantSession({
         </View>
       )}
 
+      {failedTurn && !sending && (
+        <View
+          style={[
+            styles.failedBanner,
+            { backgroundColor: theme.bgInput, borderColor: theme.border },
+          ]}
+        >
+          <Text style={[styles.failedText, { color: theme.text }]} numberOfLines={2}>
+            Couldn&apos;t generate a reply.
+          </Text>
+          <Pressable
+            onPress={handleRetryFailedTurn}
+            style={({ pressed }) => [
+              styles.retryButton,
+              { borderColor: theme.border },
+              pressed && { backgroundColor: theme.bgPressed },
+            ]}
+            accessibilityRole="button"
+            accessibilityLabel="Retry the failed reply"
+          >
+            <Text style={[styles.retryText, { color: theme.text }]}>Retry</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setFailedTurn(null)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss the failed reply"
+          >
+            <Text style={[styles.retryText, { color: theme.textMuted }]}>Dismiss</Text>
+          </Pressable>
+        </View>
+      )}
+
       <PromptInputBar
         value={input}
         onChangeText={handleChangeInput}
         onSubmit={handleSend}
-        onStop={stop}
+        onStop={handleStop}
         onBlur={saveDraft}
-        onAttach={() => void handleAttach()}
+        onAttach={() => setAttachSheetOpen(true)}
+        attaching={attaching}
         attachmentLabel={pendingContext?.label}
-        onRemoveAttachment={() => setPendingContext(null)}
+        onRemoveAttachment={() => {
+          const staged = pendingContext;
+          onPendingContextChange(null);
+          if (staged) discardStagedAttachment(staged);
+        }}
         canSend={canSend}
         busy={sending}
         groundingOn={groundingArmed}
         groundingDisabled={offline}
         onToggleGrounding={() => {
-          if (!offline) setGroundingOn((v) => !v);
+          if (offline) return;
+          if (!groundingOn && input.trim()) setForceNextSearch(true);
+          setGroundingOn((v) => !v);
         }}
         placeholder={isReady ? 'Ask anything' : 'Model is loading…'}
       />
@@ -1001,6 +1403,8 @@ export default function AssistantSession({
         query={searchSheet?.query ?? ''}
         results={searchSheet?.results ?? []}
         loading={searching}
+        error={searchSheet?.error}
+        onRetry={searchSheet ? () => void runSearch(searchSheet.query) : undefined}
         onClose={() => setSearchSheet(null)}
         onOpenUrl={(url) => {
           setSearchSheet(null);
@@ -1015,14 +1419,23 @@ export default function AssistantSession({
         language={canvas?.language}
         onClose={() => setCanvas(null)}
         onUseAsContext={(label, text) => {
-          setPendingContext({
-            label,
-            block: `Canvas text for context — ${label}:\n${text}`,
-          });
+          applyPendingContext({ label, block: `Canvas text for context — ${label}:\n${text}` });
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }}
       />
+      <ReaderSheet
+        visible={!!reader}
+        title={reader?.title ?? 'Reader'}
+        text={reader?.text ?? ''}
+        onClose={() => setReader(null)}
+      />
+      <AttachmentViewerSheet visible={!!viewer} onClose={() => setViewer(null)} data={viewer} />
       <TraceSheet visible={!!viewTrace} trace={viewTrace} onClose={() => setViewTrace(null)} />
+      <AttachSheet
+        visible={attachSheetOpen}
+        onClose={() => setAttachSheetOpen(false)}
+        onPick={(kind) => void handleAttach(kind)}
+      />
     </>
   );
 }
@@ -1040,6 +1453,18 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   retryText: { fontSize: 13, fontWeight: '600' },
+  failedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginHorizontal: 16,
+    marginBottom: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  failedText: { flex: 1, fontSize: 13 },
   jumpButton: {
     position: 'absolute',
     alignSelf: 'center',

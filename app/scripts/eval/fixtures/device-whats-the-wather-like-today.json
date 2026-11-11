@@ -1,0 +1,28 @@
+{
+  "question": "whats the wather like today",
+  "fetchedAt": "2026-10-20T07:25:51.795Z",
+  "searchMs": 955,
+  "results": [
+    {
+      "title": "IMD Mausam - India Meteorological Department",
+      "url": "https://mausam.imd.gov.in/index_en.php",
+      "snippet": "Get accurate weather forecasts, cyclone alerts, radar images, and current conditions for all Indian cities. Real-time weather updates from the …"
+    },
+    {
+      "title": "India Current Weather | AccuWeather",
+      "url": "https://www.accuweather.com/en/in/india-weather",
+      "snippet": "Get the India weather forecast including weather radar and current conditions in India across major cities."
+    },
+    {
+      "title": "Local, National, & Global Daily Weather Forecast | AccuWeather",
+      "url": "https://www.accuweather.com/",
+      "snippet": "AccuWeather has local and international weather forecasts from the most accurate weather forecasting technology featuring up to the …"
+    },
+    {
+      "title": "Zoom Earth | Weather Map & Hurricane Tracker",
+      "url": "https://zoom.earth/",
+      "snippet": "Interactive weather & radar map. Track hurricanes, cyclones, storms. View LIVE satellite images, rain maps, forecast maps of wind, …"
+    }
+  ],
+  "contextBlock": "[1] IMD Mausam - India Meteorological Department — mausam.imd.gov.in\nKey facts:\n- Mohapatra, Director General of the India Meteorological Department (IMD), attended the National Conference on Climate Change: “Crossroads – One Health, Biodiversity, Agriculture, Extreme Weather and Animal Sciences” held\n- An engaging conversation on the future of AI-powered weather forecasting, the complexities of predicting the Indian monsoon, and how India can leverage its extensive climate and rainfall data to advance weather predictio\nIMD Mausam - India Meteorological Department Press Release Date: 19th October 2026 — IMD Reaffirms Commitment to Good Governance and Citizen-Centric Services through e Governance. Current Weather Status and Extended Range Forecast for the next two weeks (15 to 28 October 2026) Southwesterly 11.1 Km/h Observation time : 2026-10-20 11:30 IST Sunrise 06:25 (IST) Sunset 17:47 (IST) Moonrise 14:19 (IST) Moonset 00:29 (IST) News & Events — Dr. M. Mohapatra, Director General of Meteorology has been participated in the National Conference on e-Governance Reforms at Dharamshala, Himachal Pradesh - orga…\n\n[2] India Current Weather | AccuWeather — accuweather.com\nKey facts:\n- India Weather Radar\n\n[3] Local, National, & Global Daily Weather Forecast | AccuWeather — accuweather.com\nAccuWeather has local and international weather forecasts from the most accurate weather forecasting technology featuring up to the …\nLocal, National, & Global Daily Weather Forecast | AccuWeather 32 °C 39° Static Radar Temporarily Unavailable — Thank you for your patience as we work to get everything up and running again. Weather Forecasts — Storm to bring renewed flood risk to California, Southwest 12 hours ago Astronomy — A meteor shower linked to Halley’s Comet peaks Wednesday night 14 hours ago Weather News — Slow-moving nor'easter to spread gusty winds to Northeast coast 12 hours ago Weather News — New nor’easter washes over NC 12 weeks after road was reconstructed 13 hours ago Hurricane — Another East Pacific storm br…\n\n[4] Zoom Earth | Weather Map & Hurricane Tracker — zoom.earth\nZoom Earth | Weather Map & Hurricane Tracker Measure Area — Click on the map to add points. Double‑click to finish."
+}

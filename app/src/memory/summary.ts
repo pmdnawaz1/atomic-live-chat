@@ -43,9 +43,23 @@ export function buildSummaryPrompt(prev: string | undefined, turns: SummaryTurn[
 }
 
 /**
+ * Budget cut that keeps the FRONT (oldest material) on a word boundary. A
+ * rolling summary exists to preserve what already left the recent-turn
+ * window — evicting oldest-first would delete exactly the turns nothing else
+ * remembers, and a raw slice() cuts mid-word ("istant: …").
+ */
+export function truncateSummary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const cut = text.slice(0, Math.max(0, maxChars - 1));
+  const boundary = cut.lastIndexOf(' ');
+  return `${boundary > 0 ? cut.slice(0, boundary) : cut}…`;
+}
+
+/**
  * Merges `prev` with newly covered turns. Pure extractive merge: the previous
- * summary is kept whole and new first-sentences append, oldest material
- * dropping off the front when over budget.
+ * summary is kept whole and new first-sentences append; over budget the tail
+ * (newest-covered, adjacent to the live window) sheds first so the oldest
+ * turns — introductions, names, early decisions — survive.
  */
 export function rollSummary(
   prev: string | undefined,
@@ -54,9 +68,8 @@ export function rollSummary(
 ): string {
   const addition = extractiveSummary(newlyCovered, maxChars);
   if (!prev) return addition;
-  if (!addition) return prev.slice(-maxChars);
-  const merged = `${prev} ${addition}`;
-  return merged.length <= maxChars ? merged : merged.slice(-maxChars);
+  if (!addition) return truncateSummary(prev, maxChars);
+  return truncateSummary(`${prev} ${addition}`, maxChars);
 }
 
 /**
@@ -72,7 +85,7 @@ export async function summarizeAsync(
   if (opts.llmSummarize && turns.length > 0) {
     try {
       const out = (await opts.llmSummarize(buildSummaryPrompt(prev, turns))).trim();
-      if (out) return out.slice(-maxChars);
+      if (out) return truncateSummary(out, maxChars);
     } catch {
       // Fall through to extractive.
     }

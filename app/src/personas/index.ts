@@ -22,7 +22,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
     icon: 'chatbubble-ellipses-outline',
     description: 'Everyday questions, quick answers, day-to-day help.',
     systemPrompt: "You are Smart AI, a sharp, friendly assistant that runs on the user's phone.",
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       "What's the weather like today?",
       'Give me 3 quick dinner ideas with what I have on hand',
@@ -41,7 +41,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'general information, encourage seeing a real clinician for anything ' +
       'serious, and prefer up-to-date web search results over memorized facts ' +
       'for anything time-sensitive (drug guidance, outbreak info, guidelines).',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       'Why do I feel tired even after 8 hours of sleep?',
       'What are good stretches for lower back pain?',
@@ -61,7 +61,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'urgent or serious. Never diagnose. If the user expresses intent to harm ' +
       'themselves or others, calmly encourage them to contact local emergency ' +
       'services or a crisis line immediately.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       "I've been feeling overwhelmed lately",
       'Help me work through some anxious thoughts',
@@ -79,7 +79,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'multiple angles, name relevant thinkers or traditions when useful, and ' +
       'help the user reason through arguments rather than just handing them a ' +
       'conclusion. Be honest about disagreement between schools of thought.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       'What did Camus mean by "the absurd"?',
       'Is free will compatible with determinism?',
@@ -97,7 +97,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'and awkward phrasing while preserving the author’s voice and intent. ' +
       'Show the corrected version first, then a short bullet list of what ' +
       'changed and why, only for non-obvious fixes.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       'Fix the grammar in this paragraph: ',
       'Make this email sound more professional: ',
@@ -115,7 +115,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'example each, then ask a single short question to check understanding ' +
       'before moving on. Quiz the user when asked, correct mistakes kindly by ' +
       'showing the right reasoning, and say plainly when you are unsure.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       "Explain photosynthesis like I'm five",
       'Quiz me on the French Revolution',
@@ -133,7 +133,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'give short correct snippets with brief comments, and state your ' +
       'assumptions (language, version). You cannot run code, so never claim ' +
       'an output — reason through tricky code line by line instead.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       'Explain this Python code: ',
       'Why do I get "undefined is not a function"?',
@@ -152,7 +152,7 @@ export const PERSONAS: Record<PersonaId, Persona> = {
       'than translating word for word. Add a one-line note only when a phrase ' +
       'is ambiguous or has no direct equivalent. If the target language is ' +
       'unclear, ask which language to translate into.',
-    prefersGrounding: false,
+    prefersGrounding: true,
     suggestedPrompts: [
       'Translate "good morning" into Spanish',
       'How do I say "where is the station?" in French?',
@@ -209,6 +209,32 @@ export function expandSlashCommand(text: string): string {
   const command = SLASH_COMMANDS[token!.toLowerCase()];
   if (!command || rest.length === 0) return text;
   return command.expand(rest.join(' '));
+}
+
+/**
+ * Validates a composer draft starting with "/": a bare or unknown command is
+ * never sent literally to the model — the caller shows the hint instead.
+ */
+export function getSlashCommandProblem(
+  text: string
+): { kind: 'unknown-command' | 'missing-args'; hint: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('/')) return null;
+  const [token, ...rest] = trimmed.split(/\s+/);
+  const command = SLASH_COMMANDS[token!.toLowerCase()];
+  if (!command) {
+    return {
+      kind: 'unknown-command',
+      hint: `Unknown command "${token}". Available: ${Object.keys(SLASH_COMMANDS).join(', ')}`,
+    };
+  }
+  if (rest.length === 0) {
+    return {
+      kind: 'missing-args',
+      hint: `Usage: ${token} <text to ${command.label.toLowerCase()}>`,
+    };
+  }
+  return null;
 }
 
 for (const persona of Object.values(PERSONAS)) {

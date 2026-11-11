@@ -11,3 +11,13 @@ export const CHAT_TEMPERATURE = 0.3;
 
 /** Upper bound on a single reply, so a rambling small model can't run on. */
 export const CHAT_MAX_NEW_TOKENS = 700;
+
+/**
+ * Context-window budgeting, shared by the engine (sharedEngine) and the
+ * session seeder (seed.ts) so both sides agree on what fits in KV cache.
+ * A single source of truth: when these drifted, seeds could still overflow.
+ */
+/** Tokens kept free for the reply itself. */
+export const REPLY_RESERVE_TOKENS = 700;
+/** Rough chars-per-token for budgeting (English prose / markdown). */
+export const CHARS_PER_TOKEN = 3.5;

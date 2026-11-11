@@ -161,7 +161,7 @@ export default function PrivacyPage() {
       </p>
       <ul>
         <li>
-          Your <strong>question</strong> (not your chat history) is sent to the search engine:{" "}
+          Your <strong>question</strong> — plus a few topic words from the previous turn when you ask a follow-up, never your full chat history — is sent to the search engine:{" "}
           <strong>DuckDuckGo</strong> by default, or <strong>Bing</strong> as a backup if
           DuckDuckGo blocks the request or returns unrelated results. If you add your own Brave or
           Tavily key, that provider is used instead, with your key.
@@ -174,7 +174,7 @@ export default function PrivacyPage() {
           Those services see the question, your IP address and a standard browser identifier, under
           their own privacy policies:{" "}
           <a href="https://duckduckgo.com/privacy" target="_blank" rel="noopener">DuckDuckGo</a>,{" "}
-          <a href="https://privacy.microsoft.com/privacystatement" target="_blank" rel="noopener">
+          <a href="https://www.microsoft.com/privacy/privacystatement" target="_blank" rel="noopener">
             Microsoft (Bing)
           </a>
           ,{" "}
@@ -182,7 +182,7 @@ export default function PrivacyPage() {
             Brave
           </a>
           ,{" "}
-          <a href="https://tavily.com/privacy" target="_blank" rel="noopener">Tavily</a>.
+          <a href="https://www.tavily.com/privacy" target="_blank" rel="noopener">Tavily</a>.
         </li>
         <li>The answer is written by the AI on your phone, from what it read.</li>
       </ul>

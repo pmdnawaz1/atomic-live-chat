@@ -11,12 +11,20 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { SlideInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
 import { Icon, type IconName } from './Icon';
 import { useTheme } from '../theme';
 
-/** Bottom sheet with a grab handle, rounded top and a dimmed backdrop. */
+/**
+ * Bottom sheet with a grab handle, rounded top and a dimmed backdrop. The ONLY
+ * place a raw Modal may be used (enforced by eslint) — every sheet, dialog
+ * and full-screen pane in the app goes through here so they all behave
+ * identically.
+ *
+ * Deliberately no open/close animation: the panel and backdrop appear and
+ * vanish instantly. The slide/fade transition used to jump on real devices,
+ * so it was removed rather than tuned.
+ */
 export function Sheet({
   visible,
   onClose,
@@ -24,6 +32,7 @@ export function Sheet({
   children,
   scroll = true,
   maxHeight = '85%',
+  fullScreen = false,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -31,43 +40,53 @@ export function Sheet({
   children: React.ReactNode;
   scroll?: boolean;
   maxHeight?: ViewStyle['maxHeight'];
+  /** Full-height pane (editor, results list) — same motion, no handle/radius. */
+  fullScreen?: boolean;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
 
+  if (!visible) return null;
+
   return (
     <Modal
-      visible={visible}
+      visible
       transparent
-      animationType="fade"
+      animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]}
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-      />
+      <View style={StyleSheet.absoluteFill}>
+        <Pressable
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.overlay }]}
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+        />
+      </View>
       <KeyboardAvoidingView style={styles.wrap} behavior="padding" pointerEvents="box-none">
-        <Animated.View
-          entering={SlideInDown.duration(240)}
+        <View
           style={[
             styles.sheet,
-            { backgroundColor: theme.bgElevated, paddingBottom: insets.bottom + 8, maxHeight },
+            fullScreen && styles.fullScreen,
+            {
+              backgroundColor: fullScreen ? theme.bg : theme.bgElevated,
+              paddingBottom: insets.bottom + 8,
+              maxHeight: fullScreen ? '100%' : maxHeight,
+            },
           ]}
         >
-          <View style={[styles.handle, { backgroundColor: theme.textFaint }]} />
+          {!fullScreen && <View style={[styles.handle, { backgroundColor: theme.textFaint }]} />}
           {title ? <Text style={[styles.title, { color: theme.text }]}>{title}</Text> : null}
           {scroll ? (
             <ScrollView bounces={false} contentContainerStyle={styles.content}>
               {children}
             </ScrollView>
           ) : (
-            <View style={styles.content}>{children}</View>
+            <View style={[styles.content, fullScreen && styles.contentFull]}>{children}</View>
           )}
-        </Animated.View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -157,13 +176,10 @@ export function ListRow({
         </View>
       ) : null}
       <View style={styles.rowText}>
-        <Text style={[styles.rowTitle, { color }]} numberOfLines={1}>
-          {title}
-        </Text>
+        {/* Title/subtitle wrap freely: at large Dynamic Type sizes the min-height row grows instead of truncating. */}
+        <Text style={[styles.rowTitle, { color }]}>{title}</Text>
         {subtitle ? (
-          <Text style={[styles.rowSubtitle, { color: theme.textMuted }]} numberOfLines={2}>
-            {subtitle}
-          </Text>
+          <Text style={[styles.rowSubtitle, { color: theme.textMuted }]}>{subtitle}</Text>
         ) : null}
       </View>
       {value ? (
@@ -185,6 +201,12 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24,
     paddingTop: 8,
   },
+  fullScreen: {
+    flex: 1,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    paddingTop: 0,
+  },
   handle: {
     alignSelf: 'center',
     width: 36,
@@ -200,6 +222,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   content: { paddingHorizontal: 16, paddingBottom: 8 },
+  contentFull: { flex: 1, paddingHorizontal: 0, paddingBottom: 0 },
   group: { marginBottom: 20 },
   groupTitle: {
     fontSize: 13,

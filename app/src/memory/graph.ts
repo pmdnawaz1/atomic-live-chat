@@ -236,6 +236,67 @@ export function planMultiHopQuery(query: string): MultiHopPlan {
 }
 
 /**
+ * True when a stored predicate matches a planned relation phrase (either
+ * direction: "author of" matches "author", "born in" matches "born in").
+ */
+function matchesRelationPhrase(predicate: string, phrase: string): boolean {
+  const p = predicate.toLowerCase();
+  const q = phrase.toLowerCase();
+  return p.includes(q) || q.includes(p);
+}
+
+/**
+ * Breadth-first expansion over the planned hops: round one queries the seed
+ * set, each further round expands the entities discovered by the previous
+ * one, up to the number of planned hops (capped: dense graphs fan out fast).
+ * Triplets matching a hop's relation phrase rank first; the rest still ride
+ * along, since phrasing ("author of") rarely equals the stored verb ("wrote").
+ */
+function expandMultiHop(
+  db: MemoryDb,
+  plan: MultiHopPlan,
+  limitChunks: number
+): { triplets: TripletDetail[]; chunks: RecalledChunk[] } {
+  const seeds = plan.seedEntities.length > 0 ? plan.seedEntities : [plan.originalQuery];
+  const depth = Math.min(Math.max(plan.hops.length, 1), 3);
+  const phrases = plan.hops.map((h) => h.relationPhrase).filter((p): p is string => !!p);
+  const tripletById = new Map<number, TripletDetail>();
+  const chunkById = new Map<number, RecalledChunk>();
+  const queried = new Set<string>();
+  let frontier = [...seeds];
+  for (let d = 0; d < depth && frontier.length > 0; d++) {
+    const fresh = frontier.filter((n) => {
+      const key = normalizeQuery(n);
+      if (!key || queried.has(key)) return false;
+      queried.add(key);
+      return true;
+    });
+    if (fresh.length === 0) break;
+    const nb = db.getGraphNeighborhood(fresh, limitChunks);
+    const next: string[] = [];
+    for (const t of nb.triplets) {
+      if (!tripletById.has(t.id)) {
+        tripletById.set(t.id, t);
+        next.push(t.subject, t.object);
+      }
+    }
+    for (const c of nb.chunks) {
+      if (!chunkById.has(c.id)) chunkById.set(c.id, c);
+    }
+    frontier = next.slice(0, 20);
+  }
+  const triplets = [...tripletById.values()];
+  if (phrases.length > 0) {
+    triplets.sort(
+      (a, b) =>
+        Number(phrases.some((q) => matchesRelationPhrase(b.predicate, q))) -
+        Number(phrases.some((q) => matchesRelationPhrase(a.predicate, q)))
+    );
+  }
+  return { triplets, chunks: [...chunkById.values()].slice(0, limitChunks) };
+}
+
+/**
  * Focus Module: Retrieve MRGraph evidence (neighborhood expansion) using multi-hop plan.
  */
 export function retrieveGraphEvidence(
@@ -244,7 +305,7 @@ export function retrieveGraphEvidence(
   limitChunks = 10
 ): GraphEvidence {
   const seeds = plan.seedEntities;
-  const neighborhood = db.getGraphNeighborhood(seeds, limitChunks);
+  const neighborhood = expandMultiHop(db, plan, limitChunks);
 
   return {
     seedEntities: seeds,

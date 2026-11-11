@@ -7,6 +7,7 @@ import RootNavigator from './src/navigation/RootNavigator';
 import { useSettingsStore } from './src/store/settingsStore';
 import { useTheme } from './src/theme';
 import { flushWriteBackQueue } from './src/memory/background';
+import { isDevToolsEnabled, writeDevBackup } from './src/dev';
 
 export default function App() {
   const appearance = useSettingsStore((s) => s.appearance);
@@ -22,6 +23,17 @@ export default function App() {
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') void flushWriteBackQueue();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // Debug builds only: keep a copy of the conversations in the app's own
+  // sandbox so the desktop analysis pipeline can pull it (adb run-as).
+  useEffect(() => {
+    if (!isDevToolsEnabled()) return;
+    void writeDevBackup();
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void writeDevBackup();
     });
     return () => sub.remove();
   }, []);

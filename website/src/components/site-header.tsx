@@ -19,16 +19,18 @@ const links = [
   { href: "/#privacy", label: "Privacy" },
   { href: "/#compare", label: "Compare" },
   { href: "/#faq", label: "FAQ" },
+  { href: "/blog/", label: "Blog" },
 ];
 
 export function SiteHeader() {
   const cta = downloadCta();
+  const shortLabel = cta.external ? "Get the app" : "Join beta";
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-6 px-5">
-        <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-4 md:gap-6 md:px-5">
+        <Link href="/" className="flex shrink-0 items-center gap-2 font-semibold tracking-tight whitespace-nowrap md:gap-2.5">
           <LogoMark />
-          {site.name}
+          <span className="hidden min-[420px]:inline">{site.name}</span><span className="min-[420px]:hidden">{site.shortName}</span>
         </Link>
         <nav aria-label="Main" className="ml-auto hidden items-center gap-6 text-sm md:flex">
           {links.map((l) => (
@@ -37,9 +39,9 @@ export function SiteHeader() {
             </Link>
           ))}
         </nav>
-        <Button asChild className="ml-auto h-9 rounded-full px-4 md:ml-0">
+        <Button asChild className="ml-auto h-9 shrink-0 rounded-full px-4 whitespace-nowrap md:ml-0">
           <a href={cta.href} {...(cta.external ? { target: "_blank", rel: "noopener" } : {})}>
-            {cta.label}
+            <span className="hidden min-[420px]:inline">{cta.label}</span><span className="min-[420px]:hidden">{shortLabel}</span>
           </a>
         </Button>
         <Sheet>

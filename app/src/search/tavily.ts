@@ -13,11 +13,16 @@ interface TavilyApiResponse {
  * the device with the user's own key. Same privacy shape as Brave: device to
  * provider, nothing routed through our backend.
  */
-async function search(query: string, apiKey?: string): Promise<SearchResult[]> {
+async function search(
+  query: string,
+  apiKey?: string,
+  signal?: AbortSignal
+): Promise<SearchResult[]> {
   if (!apiKey) throw new Error('Tavily requires an API key (set it in Settings).');
 
   const response = await fetchWithTimeout(ENDPOINT, {
     method: 'POST',
+    signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ api_key: apiKey, query, max_results: 8 }),
   });

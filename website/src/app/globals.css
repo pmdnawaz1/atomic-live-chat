@@ -135,3 +135,40 @@
     color-scheme: light dark;
   }
 }
+
+@keyframes mascot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@keyframes mascot-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0);
+  }
+}
+.mascot-bob,
+.mascot-blink {
+  transform-box: fill-box;
+  transform-origin: 50% 50%;
+}
+.mascot-bob {
+  animation: mascot-bob 3.6s ease-in-out infinite;
+}
+.mascot-blink {
+  animation: mascot-blink 4.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mascot-bob,
+  .mascot-blink {
+    animation: none;
+  }
+}

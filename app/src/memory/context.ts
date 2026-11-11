@@ -85,7 +85,9 @@ export function buildContext(input: ContextInput): ContextOutput {
   let summary = input.summary;
   let memories = [...input.memories];
   let webBlock = input.webBlock;
-  let pinnedFacts = Array.from(new Set(input.pinnedFacts)).sort();
+  // Dedupe preserving caller order: entries are priority-ranked (pinned notes
+  // first), so an alphabetical sort would destroy priority before cap-dropping.
+  let pinnedFacts = Array.from(new Set(input.pinnedFacts));
 
   // Cap pinned facts to system budget slot up front so they don't consume web/memory budgets
   const sysTokens = estimateTokens(input.systemPrompt);
@@ -138,7 +140,11 @@ export function buildContext(input: ContextInput): ContextOutput {
     pinnedFacts.pop();
   }
   if (total() > budgets.cap && recentTurns.length > 0) {
-    const last = recentTurns[recentTurns.length - 1]!;
+    const source = recentTurns[recentTurns.length - 1]!;
+    // Copy-on-write: the array above is a shallow copy, so truncating must not
+    // assign onto the caller's turn object.
+    const last = { ...source };
+    recentTurns[recentTurns.length - 1] = last;
     const over = total() - budgets.cap;
     last.content = truncateToTokens(
       last.content,
@@ -157,24 +163,4 @@ export function buildContext(input: ContextInput): ContextOutput {
     totalTokens: total(),
     dropped,
   };
-}
-
-/**
- * Prefix-stable assembly order for the composed prompt: system, facts,
- * summary, then volatile items (memories, web) last, so the model's KV cache
- * reuses the common prefix across turns. Recent turns ride in the engine's
- * own history, not in this block.
- */
-export function orderContextBlocks(output: ContextOutput): string[] {
-  const blocks: string[] = [];
-  if (output.pinnedFacts.length > 0) {
-    blocks.push(
-      `Things to remember about me:\n${output.pinnedFacts.map((f) => `- ${f}`).join('\n')}`
-    );
-  }
-  if (output.summary) blocks.push(`Conversation so far:\n${output.summary}`);
-  if (output.memories.length > 0)
-    blocks.push(`Relevant memories:\n${output.memories.map((m) => `- ${m}`).join('\n')}`);
-  if (output.webBlock) blocks.push(output.webBlock);
-  return blocks;
 }

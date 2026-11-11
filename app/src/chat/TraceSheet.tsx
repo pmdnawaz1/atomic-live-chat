@@ -30,7 +30,11 @@ export default function TraceSheet({
           `Rewritten: ${currentTrace.rewrittenQuery} (Intent: ${currentTrace.intent})`,
           `Recalled Facts: ${currentTrace.recalledFacts.join('; ') || 'None'}`,
           `Recalled Memories: ${currentTrace.recalledMemories.join('; ') || 'None'}`,
-          `Web Search: ${currentTrace.webSearch ? `${currentTrace.webSearch.provider} (${currentTrace.webSearch.resultsCount} results, ${currentTrace.webSearch.latencyMs}ms)` : 'None'}`,
+          `Web Search: ${
+            currentTrace.webSearch
+              ? `${currentTrace.webSearch.provider} (${currentTrace.webSearch.resultsCount} results, ${currentTrace.webSearch.latencyMs}ms${currentTrace.webSearch.snippetOnly ? ', snippets only' : ''})`
+              : 'None'
+          }`,
           `Prompt Tokens: ~${currentTrace.tokenBudget.totalPromptTokens} / ${currentTrace.tokenBudget.maxTokens}`,
           `Generation: ${currentTrace.generation.durationMs}ms (~${currentTrace.generation.tokensPerSec.toFixed(1)} tok/s)`,
           `Writeback Learned: ${currentTrace.writeback.factsLearned.join('; ') || 'None'}`,
@@ -95,6 +99,11 @@ export default function TraceSheet({
                     Results: {currentTrace.webSearch.resultsCount} (Stale:{' '}
                     {currentTrace.webSearch.stale ? 'Yes' : 'No'})
                   </Text>
+                  {currentTrace.webSearch.snippetOnly ? (
+                    <Text style={[styles.label, { color: theme.textMuted }]}>
+                      Snippets only — no page text was read
+                    </Text>
+                  ) : null}
                   {currentTrace.webSearch.error ? (
                     <Text style={[styles.label, { color: theme.danger }]}>
                       Error: {currentTrace.webSearch.error}

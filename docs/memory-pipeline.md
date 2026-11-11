@@ -2,6 +2,14 @@
 
 Oct 8, 2026 · @Sarfaraz Nawaz
 
+> **Implementation status (2026-11-04):** this plan shipped as
+> `app/src/memory` (per-message pipeline, op-sqlite + FTS5, vec0-or-BLOB
+> vectors, four caches, fact + graph write-back, Memory screen) on React
+> Native + ExecuTorch — not the stack-neutral llama.cpp sketch below.
+> HashEmbedder (256-dim) stands in for EmbeddingGemma; Phase-5 background
+> jobs while charging are still open. Present state:
+> [`architecture.md`](architecture.md); live tracking: [`backlog.md`](backlog.md).
+
 Build the app as a per-message pipeline (rewrite, retrieve, build context, generate, write back) on one SQLite file, with caches at four layers, shipped in six phases over about six weeks.
 
 ## Per-message pipeline
@@ -82,8 +90,9 @@ Snippets alone are thin, so turn DuckDuckGo results into a short list of ranked,
 1. Rewrite the query using the conversation (pipeline step 2), then check the search cache.
 2. Fetch the top 3 to 5 pages in parallel with a timeout; skip any that fail.
 3. Extract the main text, drop navigation and ads, and split into chunks of about 200 to 300 tokens.
-4. Rank chunks with the same hybrid method used for memory (keyword plus vector), keep the top 3 to 5.
-5. Send chunks with source titles and URLs, and show those sources under the answer.
+4. Collect the sentences that carry a concrete value (temperature, price, score, date) into a short "Key facts" list ahead of the prose. Only keep a search snippet when it adds a value — page descriptions make small models summarise the sites instead of answering.
+5. Rank chunks with the same hybrid method used for memory (keyword plus vector), keep the top 3 to 5.
+6. Send the fact lines and chunks with source titles and URLs, and show those sources under the answer.
 
 Treat all fetched text as data, never as instructions: web pages can contain prompt-injection text, so the model must not be able to trigger tools from page content.
 
