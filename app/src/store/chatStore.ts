@@ -23,6 +23,7 @@ interface ChatState {
       content: string;
       citations?: SearchResult[];
       citationsStale?: boolean;
+      attachment?: MessageNode['attachment'];
     }
   ) => string;
   updateMessageContent: (threadId: string, nodeId: string, content: string) => void;

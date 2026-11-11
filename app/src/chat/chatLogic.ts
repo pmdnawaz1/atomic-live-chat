@@ -1,6 +1,7 @@
 import type { AlertButton } from 'react-native';
 import type { ChatThread, SearchResult } from '../types';
 import { slotBudgets, type ContextOutput } from '../memory/context';
+import type { IntentKind } from '../memory/rewrite';
 import { estimateTokens, truncateToTokens } from '../memory/tokens';
 import { selectRelevantPassages } from '../search/passages';
 import type { TurnTrace, WebSearchTrace } from '../logging/traceLogger';
@@ -166,12 +167,18 @@ export function buildSnippetContextBlock(result: SearchResult): { label: string;
 }
 
 /**
- * Grounding runs only when the toggle arms it. A web_search intent alone —
- * e.g. inferred from freshness words — must never send queries off-device
- * while grounding is off.
+ * Grounding runs only when the toggle arms it AND the turn needs live data.
+ * A web_search intent alone must never send queries off-device while the
+ * toggle is off — and with the toggle on, a plain chat turn must not pay
+ * for a search it will not use. `forced` is the explicit user override
+ * (globe switched on with a draft ready): it searches regardless of intent.
  */
-export function shouldGroundTurn(groundingArmed: boolean): boolean {
-  return groundingArmed;
+export function shouldGroundTurn(
+  groundingArmed: boolean,
+  intent: IntentKind,
+  forced = false
+): boolean {
+  return groundingArmed && (forced || intent === 'web_search');
 }
 
 /**

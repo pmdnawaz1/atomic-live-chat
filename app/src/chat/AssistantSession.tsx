@@ -24,6 +24,8 @@ import SearchResultsSheet from './SearchResultsSheet';
 import CanvasSheet from './CanvasSheet';
 import ReaderSheet from './ReaderSheet';
 import TraceSheet from './TraceSheet';
+import AttachSheet from './AttachSheet';
+import AttachmentViewerSheet, { type AttachmentViewerData } from './AttachmentViewerSheet';
 import {
   addTurnTrace,
   getTraceById,
@@ -55,8 +57,9 @@ import { scheduleWriteBack } from '../memory/background';
 import type { IntentKind } from '../memory/rewrite';
 import { SEARCH_PROVIDERS } from '../search';
 import { fetchPageText } from '../search/readability';
+import { isAbortError, newAbortError } from '../search/fetchWithTimeout';
 import { shareMessageFile } from '../export/exportThread';
-import { pickTextAttachment } from '../attachments';
+import { discardStagedAttachment, pickAttachment, type AttachmentKind } from '../attachments';
 import { notifyNowThenRationale } from '../notifications';
 import { getCachedDraft, setCachedDraft, clearCachedDraft } from '../store/draftCache';
 import { useTheme } from '../theme';
@@ -93,6 +96,11 @@ export interface SessionRequest {
 export interface PendingContext {
   label: string;
   block: string;
+  /** File kind when staged from the attachment picker (absent for page/canvas context). */
+  kind?: AttachmentKind;
+  /** Persisted file + thumbnail URIs (picker attachments only). */
+  file?: string;
+  thumb?: string;
 }
 
 /** What the reply is waiting on before its first token, shown under the typing dot. */
@@ -181,6 +189,9 @@ export default function AssistantSession({
   const [waitingForFirstToken, setWaitingForFirstToken] = useState(false);
   const [turnStatus, setTurnStatus] = useState<TurnStatus>(null);
   const [groundingOn, setGroundingOn] = useState(persona.prefersGrounding);
+  // Set when the globe is switched on with a draft ready: the next send
+  // searches even when the turn classifies as plain chat. Consumed per send.
+  const [forceNextSearch, setForceNextSearch] = useState(false);
   const [actionSheetFor, setActionSheetFor] = useState<MessageNode | null>(null);
   const [searchSheet, setSearchSheet] = useState<{
     query: string;
@@ -192,8 +203,11 @@ export default function AssistantSession({
     null
   );
   const [reader, setReader] = useState<{ title: string; text: string } | null>(null);
+  const [viewer, setViewer] = useState<AttachmentViewerData | null>(null);
   const [showJump, setShowJump] = useState(false);
   const [viewTrace, setViewTrace] = useState<TurnTrace | null>(null);
+  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const [attaching, setAttaching] = useState(false);
   const listRef = useRef<FlashListRef<MessageNode>>(null);
   const autoSentRef = useRef(false);
   const download = session.download;
@@ -222,6 +236,8 @@ export default function AssistantSession({
   const sendingRef = useRef(false);
   // Set by Stop so a turn stuck in search/prepare aborts instead of generating.
   const stopRequestedRef = useRef(false);
+  // Fresh per turn: aborting it rejects in-flight search/page fetches at once.
+  const abortRef = useRef<AbortController | null>(null);
   // Last failed turn, for the inline retry banner (no error node is persisted).
   const [failedTurn, setFailedTurn] = useState<{
     text: string;
@@ -248,6 +264,7 @@ export default function AssistantSession({
 
   const handleStop = useCallback(() => {
     probe('chat.stop');
+    abortRef.current?.abort();
     stopRequestedRef.current = true;
     stop?.();
   }, [stop]);
@@ -270,6 +287,23 @@ export default function AssistantSession({
     probe('chat.reader-open');
     setReader({ title, text: content });
   }, []);
+
+  const openAttachment = useCallback(
+    (a: NonNullable<MessageNode['attachment']>, view: 'file' | 'text') => {
+      if (view === 'file' && (a.kind === 'image' || a.kind === 'pdf') && a.file) {
+        Haptics.selectionAsync();
+        probe('chat.reader-open', true, `viewer:${a.kind}`);
+        setViewer(
+          a.kind === 'image'
+            ? { kind: 'image', title: a.label, uri: a.file }
+            : { kind: 'pdf', title: a.label, fileUri: a.file }
+        );
+        return;
+      }
+      openReader(a.label, a.block);
+    },
+    [openReader]
+  );
 
   // Only a transfer we actually watched counts as a download: a cached model
   // also reports progress 1 when it loads, which used to fire "Download
@@ -335,7 +369,9 @@ export default function AssistantSession({
    * the semantic cache, ground when needed, and assemble the budgeted prompt.
    */
   const preparePrompt = async (
-    text: string
+    text: string,
+    forcedSearch = false,
+    signal?: AbortSignal
   ): Promise<{
     promptText: string;
     citations?: SearchResult[];
@@ -362,15 +398,19 @@ export default function AssistantSession({
       // support) — planTurn then runs rules-only, by design.
       llmClassify: classify,
     });
+    // Stopped while planning (e.g. during the one-shot classify call): exit
+    // before spending anything on search or generation.
+    if (signal?.aborted) throw newAbortError('Turn stopped');
 
     const model = getModelById(modelId) ?? getModelById(DEFAULT_MODEL_ID)!;
     const seedTokens = Math.ceil(estimatePathChars(path) / 4);
     const room = Math.max(512, model.practicalContextTokens - seedTokens);
 
-    // Grounding runs only when the toggle arms it — never from intent alone.
-    const shouldGround = shouldGroundTurn(groundingArmed);
-    // Armed grounding always searches: a cached citation-less reply must not
-    // stand in for live results.
+    // Armed + needed: the toggle alone must not search every turn, and
+    // intent alone must never search while the toggle is off.
+    const shouldGround = shouldGroundTurn(groundingArmed, plan.intent ?? 'chat', forcedSearch);
+    // A grounded turn always searches: a cached citation-less reply must not
+    // stand in for live results. Ungrounded turns may take the fast path.
     const semanticHit = shouldGround
       ? undefined
       : await checkSemanticCache({
@@ -419,6 +459,7 @@ export default function AssistantSession({
             db: db ?? undefined,
             embedder: pipelineEmbedder,
             offline,
+            signal,
             onStage: () => setTurnStatus('reading'),
           }
         );
@@ -433,6 +474,9 @@ export default function AssistantSession({
           probe('search.grounding', false, searchFailed);
         }
       } catch (e) {
+        // User stop: propagate so the turn exits silently instead of
+        // recording a failure or streaming a reply nobody asked for.
+        if (isAbortError(e)) throw e;
         searchFailed = (e as Error).message;
       } finally {
         webEnd = Date.now();
@@ -594,7 +638,11 @@ export default function AssistantSession({
     let succeeded = false;
     const startTime = Date.now();
     try {
-      const prep = await preparePrompt(text);
+      const forcedSearch = forceNextSearch;
+      setForceNextSearch(false);
+      const turnAbort = new AbortController();
+      abortRef.current = turnAbort;
+      const prep = await preparePrompt(text, forcedSearch, turnAbort.signal);
       // Stop during search/prepare: abort before creating a node or generating.
       if (stopRequestedRef.current) return;
 
@@ -603,6 +651,8 @@ export default function AssistantSession({
         content: '',
         citations: prep.citations,
         citationsStale: prep.citationsStale,
+        // Same staged context the reply was grounded on: surfaces in Sources.
+        attachment: pendingContext ?? undefined,
       });
       setStreamingMessageId(assistantId);
       let finalText: string;
@@ -658,6 +708,8 @@ export default function AssistantSession({
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
+      // User pressed Stop: silent exit, finally still resets the UI.
+      if (isAbortError(e)) return;
       const errMsg = (e as Error).message;
       probeFail('chat.stream-done', e);
       // No error node: "Something went wrong" text must not reseed future turns.
@@ -719,6 +771,8 @@ export default function AssistantSession({
       (async () => {
         sendingRef.current = true;
         stopRequestedRef.current = false;
+        const turnAbort = new AbortController();
+        abortRef.current = turnAbort;
         setFailedTurn(null);
         setSending(true);
         setWaitingForFirstToken(true);
@@ -738,7 +792,7 @@ export default function AssistantSession({
             webTrace,
             ctx,
             room,
-          } = await preparePrompt(autoSend);
+          } = await preparePrompt(autoSend, false, turnAbort.signal);
           if (stopRequestedRef.current) {
             deleteBranchAction(threadId, targetNodeId);
             return;
@@ -776,6 +830,11 @@ export default function AssistantSession({
           );
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } catch (e) {
+          // User pressed Stop: drop the empty husk and exit silently.
+          if (isAbortError(e)) {
+            deleteBranchAction(threadId, targetNodeId);
+            return;
+          }
           const errMsg = (e as Error).message;
           probeFail('chat.stream-done', e);
           // Drop the empty target node so error text never reseeds future turns.
@@ -903,7 +962,11 @@ export default function AssistantSession({
     draftRef.current = '';
     clearDraft(threadId);
     clearCachedDraft(threadId);
-    const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: text });
+    const userId = addMessage(threadId, thread.activeLeafId, {
+      role: 'user',
+      content: text,
+      attachment: pendingContext ?? undefined,
+    });
     scrollToEnd(true);
     await runNewTurn(text, userId);
   };
@@ -918,7 +981,11 @@ export default function AssistantSession({
       return;
     }
     clearCachedDraft(threadId);
-    const userId = addMessage(threadId, thread.activeLeafId, { role: 'user', content: prompt });
+    const userId = addMessage(threadId, thread.activeLeafId, {
+      role: 'user',
+      content: prompt,
+      attachment: pendingContext ?? undefined,
+    });
     scrollToEnd(true);
     void runNewTurn(prompt, userId);
   };
@@ -1016,18 +1083,30 @@ export default function AssistantSession({
     if (needsPendingContextConfirm(current)) {
       Alert.alert('Replace staged context?', `"${current!.label}" is already attached.`, [
         { text: 'Keep existing', style: 'cancel' },
-        { text: 'Replace', onPress: () => onPendingContextChange(next) },
+        {
+          text: 'Replace',
+          onPress: () => {
+            if (current) discardStagedAttachment(current);
+            onPendingContextChange(next);
+          },
+        },
       ]);
     } else {
       onPendingContextChange(next);
     }
   };
 
-  const handleAttach = async () => {
-    const attachment = await pickTextAttachment();
-    if (attachment) {
-      applyPendingContext(attachment);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+  const handleAttach = async (kind: AttachmentKind) => {
+    if (attaching) return;
+    setAttaching(true);
+    try {
+      const attachment = await pickAttachment(kind);
+      if (attachment) {
+        applyPendingContext(attachment);
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      }
+    } finally {
+      setAttaching(false);
     }
   };
 
@@ -1193,10 +1272,14 @@ export default function AssistantSession({
             renderItem={({ item }) => {
               const siblings = getSiblingIds(thread, item.id);
               const isAssistant = item.role === 'assistant';
+              const attachment = item.attachment;
               return (
                 <MessageBubble
                   message={item}
-                  isStreaming={item.id === streamingMessageId}
+                  // First token flips waiting off: before that the footer's
+                  // indicator owns the "working" state, so the bubble must not
+                  // pulse a second dot through the whole prefill.
+                  isStreaming={item.id === streamingMessageId && !waitingForFirstToken}
                   onLongPress={() => {
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                     setActionSheetFor(item);
@@ -1204,6 +1287,7 @@ export default function AssistantSession({
                   onOpenUrl={openUrl}
                   onOpenCanvas={openCanvas}
                   onOpenReader={isAssistant ? () => openReader('Reader', item.content) : undefined}
+                  onOpenAttachment={attachment?.block ? openAttachment : undefined}
                   onRegenerate={isAssistant && !sending ? () => handleRegenerate(item) : undefined}
                   onShare={
                     isAssistant
@@ -1289,15 +1373,22 @@ export default function AssistantSession({
         onSubmit={handleSend}
         onStop={handleStop}
         onBlur={saveDraft}
-        onAttach={() => void handleAttach()}
+        onAttach={() => setAttachSheetOpen(true)}
+        attaching={attaching}
         attachmentLabel={pendingContext?.label}
-        onRemoveAttachment={() => onPendingContextChange(null)}
+        onRemoveAttachment={() => {
+          const staged = pendingContext;
+          onPendingContextChange(null);
+          if (staged) discardStagedAttachment(staged);
+        }}
         canSend={canSend}
         busy={sending}
         groundingOn={groundingArmed}
         groundingDisabled={offline}
         onToggleGrounding={() => {
-          if (!offline) setGroundingOn((v) => !v);
+          if (offline) return;
+          if (!groundingOn && input.trim()) setForceNextSearch(true);
+          setGroundingOn((v) => !v);
         }}
         placeholder={isReady ? 'Ask anything' : 'Model is loading…'}
       />
@@ -1338,7 +1429,13 @@ export default function AssistantSession({
         text={reader?.text ?? ''}
         onClose={() => setReader(null)}
       />
+      <AttachmentViewerSheet visible={!!viewer} onClose={() => setViewer(null)} data={viewer} />
       <TraceSheet visible={!!viewTrace} trace={viewTrace} onClose={() => setViewTrace(null)} />
+      <AttachSheet
+        visible={attachSheetOpen}
+        onClose={() => setAttachSheetOpen(false)}
+        onPick={(kind) => void handleAttach(kind)}
+      />
     </>
   );
 }

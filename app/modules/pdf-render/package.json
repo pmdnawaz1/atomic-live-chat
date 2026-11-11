@@ -1,0 +1,13 @@
+{
+  "name": "expo-pdf-render",
+  "version": "1.0.0",
+  "description": "Local Expo module: render PDF pages to PNG files via Android PdfRenderer, for on-device OCR.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "keywords": [
+    "expo",
+    "expo-module"
+  ],
+  "license": "UNLICENSED",
+  "private": true
+}

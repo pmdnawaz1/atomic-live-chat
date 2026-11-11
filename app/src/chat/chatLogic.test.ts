@@ -343,8 +343,27 @@ describe('shouldOfferReader', () => {
 
 describe('shouldGroundTurn', () => {
   it('grounds only when the toggle arms it', () => {
-    expect(shouldGroundTurn(true)).toBe(true);
-    expect(shouldGroundTurn(false)).toBe(false);
+    expect(shouldGroundTurn(true, 'web_search')).toBe(true);
+    expect(shouldGroundTurn(false, 'web_search')).toBe(false);
+  });
+
+  it('skips search for non-search intents even when armed', () => {
+    for (const intent of ['chat', 'memory_recall', 'tool_action'] as const) {
+      expect(shouldGroundTurn(true, intent)).toBe(false);
+    }
+  });
+
+  it('never searches from intent alone while disarmed', () => {
+    for (const intent of ['chat', 'web_search', 'memory_recall', 'tool_action'] as const) {
+      expect(shouldGroundTurn(false, intent)).toBe(false);
+    }
+  });
+
+  it('forces search regardless of intent on explicit override', () => {
+    for (const intent of ['chat', 'web_search', 'memory_recall', 'tool_action'] as const) {
+      expect(shouldGroundTurn(true, intent, true)).toBe(true);
+    }
+    expect(shouldGroundTurn(false, 'chat', true)).toBe(false);
   });
 });
 

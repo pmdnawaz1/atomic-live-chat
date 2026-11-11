@@ -41,7 +41,9 @@ function threadToMarkdown(thread: ChatThread): string {
   const path = getPath(thread, thread.activeLeafId);
   const lines = [`# ${thread.title}`, '', `_Persona: ${persona.label}_`, ''];
   for (const n of path) {
-    lines.push(n.role === 'user' ? '## You' : '## Assistant', '', n.content, '');
+    lines.push(n.role === 'user' ? '## You' : '## Assistant', '');
+    if (n.attachment) lines.push(`_Attached: ${n.attachment.label}_`, '');
+    lines.push(n.content, '');
     if (n.citations?.length) {
       if (n.citationsStale) lines.push('_Sources were cached and may be outdated._');
       for (const [i, c] of n.citations.entries()) {
@@ -54,7 +56,8 @@ function threadToMarkdown(thread: ChatThread): string {
 }
 
 function messageToMarkdown(node: MessageNode): string {
-  return node.role === 'user' ? `**You:**\n\n${node.content}` : `${node.content}`;
+  const attached = node.attachment ? `Attached: ${node.attachment.label}\n\n` : '';
+  return node.role === 'user' ? `**You:**\n\n${attached}${node.content}` : `${node.content}`;
 }
 
 function escapeHtml(s: string): string {

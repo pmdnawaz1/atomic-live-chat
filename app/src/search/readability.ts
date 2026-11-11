@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './fetchWithTimeout';
+import { fetchWithTimeout, isAbortError } from './fetchWithTimeout';
 import { probe, probeFail } from '../logging/probes';
 
 /**
@@ -189,21 +189,31 @@ export function decodePageBytes(bytes: Uint8Array, headerCharset: string | null 
 }
 
 /** Fetches a page directly from the device and extracts readable text from it. */
-export async function fetchPageText(url: string, maxChars = 4000): Promise<string> {
+export async function fetchPageText(
+  url: string,
+  maxChars = 4000,
+  signal?: AbortSignal
+): Promise<string> {
   try {
-    const text = await fetchPageTextInner(url, maxChars);
+    const text = await fetchPageTextInner(url, maxChars, signal);
     probe('search.page-read', true);
     return text;
   } catch (e) {
-    probeFail('search.page-read', e);
+    // A user stop already fired chat.stop — don't spam a failure probe per page.
+    if (!isAbortError(e)) probeFail('search.page-read', e);
     throw e;
   }
 }
 
-async function fetchPageTextInner(url: string, maxChars: number): Promise<string> {
+async function fetchPageTextInner(
+  url: string,
+  maxChars: number,
+  signal?: AbortSignal
+): Promise<string> {
   const response = await fetchWithTimeout(
     url,
     {
+      signal,
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Mobile Safari/537.36',

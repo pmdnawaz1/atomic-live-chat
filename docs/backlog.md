@@ -95,6 +95,18 @@ keys, shareable links. New `server/` dir; app unchanged when signed out.
 | F10 | Remove vestigial `users.deleted_at` column + filters, or document why it stays | audit 2026-11-04-alignment §G | ✅ Done (documented in contract + code; no migration) |
 | F11 | Fix `decodeUtf8` 4-byte branch (`String.fromCharCode` → `fromCodePoint`, `readability.ts:150-157`, no-TextDecoder fallback path) | audit 2026-11-04-alignment §G | ✅ Done (readability 8/8) |
 
+## Attach/search/stop/chat batch (2026-11-11)
+
+| # | Item | Traces to | Status |
+|---|------|-----------|--------|
+| F12 | Prefill overflow: dense prompt (3757-char OCR) fails LFM 2048-token .pte tensor resize (`Error::NotSupported`, device log 2026-11-11) -> truncate-and-retry guard + estimation headroom | device run 2026-11-11 | Todo (diagnosed, fix proposed, unapproved) |
+| F13 | Attachment reseed fidelity: extracted block persisted on node but reseed rebuilds from content only -> follow-ups lose file context after reseed/restart | code trace 2026-11-11 | Todo |
+| F14 | Staged-file GC: thread delete leaves persisted attachment copies orphaned (composer remove/replace cleans up) | code trace 2026-11-11 | Todo |
+| F15 | iOS PDF gap: PdfRenderer module is Android-only (honest alert on iOS); PDFKit path unimplemented; iOS unverifiable on Windows | feature scope 2026-11-11 | Todo |
+| F16 | Determinate prepare progress: reseed % researched only; oscillating indeterminate bar still ships in DownloadBanner | feature scope 2026-11-11 | Todo |
+| F17 | Device validation open: image OCR end-to-end, freshness search + citations, stop-during-search timing, single-dot confirm (PDF OCR + no-search sends verified) | device run 2026-11-11 | Partial |
+| F18 | ML Kit model weight: text-recognition bundles all 5 script models unconditionally; measure APK delta, slim to needed scripts | dep review 2026-11-11 | Todo |
+
 Note: the 2026-10-20 logical-flow review (36 P0 · ~100 P1 · 14 P2) was
 largely fixed in code without per-item backlog rows; the fix pass is logged
 in `gap-ledger.md` §8 and `audits/2026-11-04-alignment.md` §A instead of

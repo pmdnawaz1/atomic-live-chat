@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Markdown from 'react-native-markdown-display';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
@@ -13,7 +13,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { MessageNode } from '../types';
 import { useTheme, Theme } from '../theme';
-import { Icon, IconButton } from '../ui/Icon';
+import { Icon, IconButton, type IconName } from '../ui/Icon';
 import { cleanAssistantReply } from '../llm/sanitize';
 import { sameCallbackPresence, shouldOfferReader } from './chatLogic';
 import { probe } from '../logging/probes';
@@ -140,6 +140,13 @@ function hostOf(url: string): string {
   }
 }
 
+const ATTACHMENT_ICONS = {
+  pdf: 'document-text-outline',
+  image: 'image-outline',
+  text: 'document-outline',
+  file: 'attach-outline',
+} as const satisfies Record<string, IconName>;
+
 export interface MessageBubbleProps {
   message: MessageNode;
   isStreaming?: boolean;
@@ -152,6 +159,14 @@ export interface MessageBubbleProps {
   onShare?: () => void;
   /** Opens a long message in the full-screen reader. */
   onOpenReader?: () => void;
+  /**
+   * Opens an attachment: the file itself from the bubble (`file`), the
+   * extracted text from Sources (`text`).
+   */
+  onOpenAttachment?: (
+    attachment: NonNullable<MessageNode['attachment']>,
+    view: 'file' | 'text'
+  ) => void;
   versionIndex?: number;
   versionCount?: number;
   onPrevVersion?: () => void;
@@ -167,6 +182,7 @@ function MessageBubble({
   onRegenerate,
   onShare,
   onOpenReader,
+  onOpenAttachment,
   versionIndex,
   versionCount,
   onPrevVersion,
@@ -177,6 +193,9 @@ function MessageBubble({
   const [copied, setCopied] = React.useState(false);
   const hasVersions =
     versionIndex !== undefined && versionCount !== undefined && onPrevVersion && onNextVersion;
+  const attachment = message.attachment;
+  const thumbUri =
+    attachment?.thumb ?? (attachment?.kind === 'image' ? attachment.file : undefined);
 
   const trimFence = (content: string) => (content.endsWith('\n') ? content.slice(0, -1) : content);
 
@@ -203,6 +222,34 @@ function MessageBubble({
   if (isUser) {
     return (
       <Animated.View entering={FadeIn.duration(180)} style={styles.userRow}>
+        {attachment ? (
+          <Pressable
+            onPress={() => onOpenAttachment?.(attachment, 'file')}
+            disabled={!onOpenAttachment}
+            accessibilityRole="button"
+            accessibilityLabel={`Attached file: ${attachment.label}. Opens preview.`}
+            style={styles.attachmentPreview}
+          >
+            {thumbUri ? (
+              <Image
+                source={{ uri: thumbUri }}
+                style={styles.attachmentThumb}
+                resizeMode="cover"
+                accessible={false}
+              />
+            ) : null}
+            <View style={styles.attachmentRow}>
+              <Icon
+                name={ATTACHMENT_ICONS[attachment.kind ?? 'file']}
+                size={14}
+                color={theme.textMuted}
+              />
+              <Text style={[styles.attachmentLabel, { color: theme.textMuted }]} numberOfLines={1}>
+                {attachment.label}
+              </Text>
+            </View>
+          </Pressable>
+        ) : null}
         <Pressable
           onLongPress={onLongPress}
           delayLongPress={280}
@@ -251,36 +298,60 @@ function MessageBubble({
         {isStreaming && <StreamingDot color={theme.text} />}
       </Pressable>
 
-      {!!message.citations?.length && done && (
+      {(!!message.citations?.length || !!attachment) && done && (
         <View>
           {message.citationsStale ? (
             <Text style={[styles.staleCaption, { color: theme.textFaint }]}>
               Cached results — may be outdated
             </Text>
           ) : null}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.sources}
-          >
-            {message.citations.map((c, i) => (
-              <Pressable
-                key={c.url + i}
-                onPress={() => (onOpenUrl ? onOpenUrl(c.url) : Linking.openURL(c.url))}
-                style={({ pressed }) => [
-                  styles.sourceChip,
-                  { backgroundColor: pressed ? theme.bgPressed : theme.bgInput },
-                ]}
-                accessibilityRole="link"
-                accessibilityLabel={`Source ${i + 1}: ${c.title}`}
-              >
-                <Text style={[styles.sourceIndex, { color: theme.textMuted }]}>{i + 1}</Text>
-                <Text style={[styles.sourceText, { color: theme.text }]} numberOfLines={1}>
-                  {hostOf(c.url)}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
+          {attachment ? (
+            <Pressable
+              onPress={() => onOpenAttachment?.(attachment, 'text')}
+              disabled={!onOpenAttachment}
+              style={({ pressed }) => [
+                styles.sourceChip,
+                styles.attachmentChip,
+                { backgroundColor: pressed ? theme.bgPressed : theme.bgInput },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Attached file: ${attachment.label}. Opens extracted text.`}
+            >
+              <Icon
+                name={ATTACHMENT_ICONS[attachment.kind ?? 'file']}
+                size={14}
+                color={theme.textMuted}
+              />
+              <Text style={[styles.sourceText, { color: theme.text }]} numberOfLines={1}>
+                {attachment.label}
+              </Text>
+            </Pressable>
+          ) : null}
+          {!!message.citations?.length && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.sources}
+            >
+              {message.citations.map((c, i) => (
+                <Pressable
+                  key={c.url + i}
+                  onPress={() => (onOpenUrl ? onOpenUrl(c.url) : Linking.openURL(c.url))}
+                  style={({ pressed }) => [
+                    styles.sourceChip,
+                    { backgroundColor: pressed ? theme.bgPressed : theme.bgInput },
+                  ]}
+                  accessibilityRole="link"
+                  accessibilityLabel={`Source ${i + 1}: ${c.title}`}
+                >
+                  <Text style={[styles.sourceIndex, { color: theme.textMuted }]}>{i + 1}</Text>
+                  <Text style={[styles.sourceText, { color: theme.text }]} numberOfLines={1}>
+                    {hostOf(c.url)}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          )}
         </View>
       )}
 
@@ -362,6 +433,7 @@ export function areEqual(prev: MessageBubbleProps, next: MessageBubbleProps): bo
     sameCallbackPresence(prev.onRegenerate, next.onRegenerate) &&
     sameCallbackPresence(prev.onShare, next.onShare) &&
     sameCallbackPresence(prev.onOpenReader, next.onOpenReader) &&
+    sameCallbackPresence(prev.onOpenAttachment, next.onOpenAttachment) &&
     sameCallbackPresence(prev.onLongPress, next.onLongPress) &&
     sameCallbackPresence(prev.onPrevVersion, next.onPrevVersion) &&
     sameCallbackPresence(prev.onNextVersion, next.onNextVersion)
@@ -382,6 +454,16 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   userText: { fontSize: 16, lineHeight: 23 },
+  attachmentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 6,
+  },
+  attachmentLabel: { fontSize: 13, flexShrink: 1 },
+  attachmentPreview: { maxWidth: '82%', alignItems: 'flex-end', gap: 6 },
+  attachmentThumb: { width: 200, height: 120, borderRadius: 10 },
+  attachmentChip: { marginBottom: 6, maxWidth: 260 },
   assistantRow: { paddingHorizontal: 16, marginVertical: 6 },
   streamingDot: { width: 12, height: 12, borderRadius: 6, marginTop: 6 },
   sources: { gap: 6, paddingTop: 4, paddingBottom: 2 },

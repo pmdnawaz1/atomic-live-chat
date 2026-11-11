@@ -1,6 +1,7 @@
 import { SearchResult, SearchProviderId } from '../types';
 import { SEARCH_PROVIDERS } from './index';
 import { fetchPageText } from './readability';
+import { isAbortError } from './fetchWithTimeout';
 import {
   consensusTerms,
   extractEvidenceLines,
@@ -106,6 +107,8 @@ export interface GroundingDeps {
   db?: MemoryDb;
   embedder?: Embedder;
   offline?: boolean;
+  /** Turn-stop signal: aborts the provider search and page fetches. */
+  signal?: AbortSignal;
   /** Fired after the provider search, before page fetch — drives the reading indicator. */
   onStage?: (stage: 'searched') => void;
 }
@@ -178,14 +181,15 @@ const GENERIC_TITLE_TERMS = new Set([
 async function searchWithKeylessFallback(
   providerId: SearchProviderId,
   query: string,
-  apiKey?: string
+  apiKey?: string,
+  signal?: AbortSignal
 ): Promise<SearchResult[]> {
   const provider = SEARCH_PROVIDERS[providerId];
   try {
-    return await provider.search(query, apiKey);
+    return await provider.search(query, apiKey, signal);
   } catch (e) {
-    if (!provider.requiresApiKey) throw e;
-    return SEARCH_PROVIDERS.duckduckgo.search(query);
+    if (isAbortError(e) || !provider.requiresApiKey) throw e;
+    return SEARCH_PROVIDERS.duckduckgo.search(query, undefined, signal);
   }
 }
 
@@ -256,15 +260,16 @@ export async function buildGroundingContext(
         db: deps.db,
         query: searchQuery,
         intent: 'web_search',
-        search: () => searchWithKeylessFallback(providerId, searchQuery, apiKey),
+        search: () => searchWithKeylessFallback(providerId, searchQuery, apiKey, deps.signal),
         offline: deps.offline,
       });
       all = hit.results;
       stale = hit.stale;
     } else {
-      all = await searchWithKeylessFallback(providerId, searchQuery, apiKey);
+      all = await searchWithKeylessFallback(providerId, searchQuery, apiKey, deps.signal);
     }
   } catch (e) {
+    if (isAbortError(e)) throw e;
     return {
       results: [],
       contextBlock: '',
@@ -296,7 +301,7 @@ export async function buildGroundingContext(
   const pages = await Promise.all(
     sources.slice(0, fetchCount).map(async (r) => {
       try {
-        return await fetchPageText(r.url, 60000);
+        return await fetchPageText(r.url, 60000, deps.signal);
       } catch {
         return '';
       }

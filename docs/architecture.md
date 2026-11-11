@@ -124,7 +124,7 @@ Counts verified 2026-11-04. Test counts are `it(`/`test(` matches.
 
 | Area | Files | Tests | Notes |
 |---|---|---|---|
-| `app/src` | 160 | 51 suites / ~485 tests | Includes `dev/quality` lab |
+| `app/src` | 171 | 54 suites / 526 tests | Includes `dev/quality` lab |
 | `app/scripts/eval` | cases + fixtures + runner + reports | 17 shipped + 13 hard-bench cases | Latest: 92.8% / 89.0% hard (2026-10-27) |
 | `app/scripts/analyze` | runner + device pull | — | Grades device backups with same checks |
 | `server/src` | 15 | 4 suites (DB-free `app.inject`) | + 2 migrations |
@@ -135,7 +135,7 @@ Counts verified 2026-11-04. Test counts are `it(`/`test(` matches.
 | Dir | Purpose | Key files |
 |---|---|---|
 | `account/` | Sign-in / registration UI | `AuthScreen.tsx` |
-| `attachments/` | Text-file picker → context chips, binary refusal | `index.ts`, `format.ts` |
+| `attachments/` | PDF/image/text picker → staged files, on-device OCR, bubble previews | `index.ts`, `extract.ts`, `ocr.ts`, `files.ts` |
 | `backup/` | Full backup to user folder, restore/merge | `format.ts`, `index.ts` |
 | `browser/` | Multi-tab WebView, send-tab-to-chat | `BrowserScreen.tsx`, `tabs.ts`, `pageContext.ts` |
 | `chat/` | Threads, streaming, canvas, reader, results sheet, trace viewer, history sidebar | `AssistantSession.tsx`, `ChatScreen.tsx`, `chatLogic.ts` |
@@ -155,6 +155,9 @@ Counts verified 2026-11-04. Test counts are `it(`/`test(` matches.
 | `store/` | Chat tree, settings, memory (MMKV + SecureStore keys) | `chatStore.ts`, `settingsStore.ts`, `apiKeys.ts` |
 | `sync/` | Auth/sync client, dirty queue, share/import | `syncEngine.ts`, `api.ts`, `payload.ts` |
 | `theme/`, `ui/`, `types/` | Theming, primitives, shared types | `theme/index.ts`, `ui/Sheet.tsx` |
+
+Outside `src/`, `app/modules/pdf-render/` is a local Expo module (Android
+PdfRenderer → page PNGs) used for PDF OCR and the in-app file viewer.
 
 ### Server (`server/`)
 
@@ -180,8 +183,10 @@ tests. No cookies, analytics, or third-party requests.
   MMKV) → excluded from sync/share/backup payloads; server rejects any casing.
 - Sync is LWW per row with cursors + tombstones; pulls are idempotent;
   sign-out resets cursor/meta.
-- Grounding runs only when armed; stale cache is labeled; citations cite only
-  text the model saw.
+- Grounding runs only when armed AND needed (`web_search` intent or explicit
+  globe force); stale cache is labeled; citations cite only text the model saw.
+- Stop aborts in-flight search/page fetches (AbortError exits silently, never
+  an error banner); staged attachment files are deleted unless sent.
 - Canvas preview is locked to `about:blank`; fetched text is data, never
   instructions.
 - Storage never bricks launch: SecureStore failures fall back to ephemeral
@@ -203,6 +208,11 @@ ships, no backend), AAB packaging (APK doc exists; checklist wants AAB).
 
 **Pre-submission:** `targetSdkVersion`, Play listing assets, Data Safety form,
 closed-testing track, domain + contact email, license decision.
+
+**New (2026-11-11 batch):** prefill overflow on dense prompts (F12),
+attachment reseed fidelity + thread-delete file GC (F13/F14), iOS PDF gap
+(F15), determinate prepare progress (F16), open device validation (F17), ML
+Kit model weight (F18).
 
 **Docs debt fixed in code, now logged:** the 2026-10-20 logical-flow review
 (36 P0 · ~100 P1 · 14 P2) is largely fixed in code; the fix pass is logged in

@@ -333,3 +333,36 @@ regex gap), 23 P1 (16 stale doc lines fixed in place; 7 code bugs filed as
 backlog F4–F8, F11), and 6 P2 nits (4 fixed, 2 filed with F8). B11 (GGUF
 migration) confirmed running and closed; backlog F1 marked done. The
 settings/backup/export/attachments/logging scope came back clean.
+
+---
+
+## 10. Attachments + search/stop/chat batch (2026-11-11)
+
+Shipped, all JS-gated green (54 suites / 526 tests, typecheck, lint 0 errors,
+prettier) plus a debug APK built and installed on-device:
+
+- PDF/image attachments: picker kinds + AttachSheet, on-device text
+  extraction (PdfRenderer page render + ML Kit OCR, images direct OCR),
+  files persisted to app storage, bubble thumbnails, tap-to-view file
+  viewer (image fullscreen, PDF pager), extracted text in Sources/reader.
+  New: `attachments/extract.ts`, `ocr.ts`, `files.ts`,
+  `chat/AttachSheet.tsx`, `AttachmentViewerSheet.tsx`,
+  `modules/pdf-render/` (local Expo module), `@react-native-ml-kit/text-recognition`
+  dep. Verified on device: real PDF OCR (3757 chars) attached and sent.
+- Intent-gated grounding: `shouldGroundTurn(armed, intent, forced)` —
+  armed toggle + `web_search` intent (or globe-force override) required;
+  ungrounded turns regain the semantic-cache fast path. Fixes
+  search-on-every-message slowness at the root.
+- Instant stop: per-turn AbortController through provider search + page
+  fetches (`isAbortError` distinguishes user stops from failures; stops
+  exit silently, no error banner, regen husks cleaned).
+- Attach spinner, attachment label/kind/block on sent messages + export,
+  single streaming dot (bubble dot gated on first token).
+- READMEs: real debug/release APK instructions, README build notes from the
+  verified device runs.
+
+Gaps found by this batch (filed as backlog F12-F18): prefill tensor
+overflow on dense prompts (device log 2026-11-11, fix proposed not
+approved), attachment reseed fidelity, thread-delete file GC, iOS PDF gap,
+determinate prepare progress (researched only), open device validation
+items, ML Kit bundled-model weight.

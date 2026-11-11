@@ -1,4 +1,5 @@
 import type { IconName } from '../ui/Icon';
+import type { AttachmentKind } from '../attachments/extract';
 
 export type PersonaId =
   | 'general'
@@ -38,6 +39,18 @@ export interface MessageNode {
   role: ChatRole;
   content: string;
   createdAt: number;
+  /** Staged file/page/canvas context snapshotted when this message was sent. */
+  attachment?: {
+    label: string;
+    /** File kind when the context came from the attachment picker. */
+    kind?: AttachmentKind;
+    /** Persisted file URI (picker attachments only) for previews. */
+    file?: string;
+    /** Persisted thumbnail URI (images, PDF first pages). */
+    thumb?: string;
+    /** Full extracted text, shown when the attachment is opened. */
+    block: string;
+  };
   /** Populated when the answer was grounded with live web results. */
   citations?: SearchResult[];
   /** True when the citations came from an expired cache row (offline): the UI labels them cached. */

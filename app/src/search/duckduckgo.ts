@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from './fetchWithTimeout';
+import { fetchWithTimeout, isAbortError } from './fetchWithTimeout';
 import { searchBing } from './bing';
 import { resultRelevance } from './passages';
 import { SearchResult } from '../types';
@@ -116,9 +116,10 @@ export function parseDuckDuckGoHtml(html: string): SearchResult[] {
     .slice(0, 8);
 }
 
-async function searchDuckDuckGo(query: string): Promise<SearchResult[]> {
+async function searchDuckDuckGo(query: string, signal?: AbortSignal): Promise<SearchResult[]> {
   const response = await fetchWithTimeout(`${ENDPOINT}?q=${encodeURIComponent(query)}`, {
     method: 'GET',
+    signal,
     headers: {
       // A browser-like UA avoids the plain "curl" rate-limit tier.
       'User-Agent':
@@ -143,11 +144,16 @@ const MIN_RELEVANCE = 0.6;
  * DuckDuckGo first; Bing when DuckDuckGo blocks (it rate-limits after a few
  * quick searches) or finds nothing. Keyless either way.
  */
-async function search(query: string): Promise<SearchResult[]> {
+async function search(
+  query: string,
+  _apiKey?: string,
+  signal?: AbortSignal
+): Promise<SearchResult[]> {
   let ddg: SearchResult[] = [];
   try {
-    ddg = await searchDuckDuckGo(query);
-  } catch {
+    ddg = await searchDuckDuckGo(query, signal);
+  } catch (e) {
+    if (isAbortError(e)) throw e;
     // blocked or down — Bing below
   }
   const ddgScore = resultRelevance(query, ddg);
@@ -158,12 +164,13 @@ async function search(query: string): Promise<SearchResult[]> {
   // whichever set actually matches the question. A set below the bar is
   // never returned, even when it outscores the other low set.
   try {
-    const bing = await searchBing(query);
+    const bing = await searchBing(query, signal);
     const bingScore = resultRelevance(query, bing);
     if (bing.length > 0 && bingScore >= MIN_RELEVANCE && bingScore >= ddgScore) return bing;
     if (ddgScore >= MIN_RELEVANCE) return ddg;
     return [];
   } catch (e) {
+    if (isAbortError(e)) throw e;
     if (ddg.length === 0 || ddgScore < MIN_RELEVANCE) throw e;
     return ddg;
   }

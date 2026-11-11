@@ -10,6 +10,7 @@ import { parseBingHtml, searchBing } from './bing';
 import { braveProvider } from './brave';
 import { duckDuckGoProvider, parseDuckDuckGoHtml } from './duckduckgo';
 import { stripInvisible } from './readability';
+import { newAbortError } from './fetchWithTimeout';
 import { MemoryDb } from '../memory/store';
 import { openTestDriver } from '../memory/__testutil__/betterSqlite3Driver';
 import { HashEmbedder } from '../memory/embed';
@@ -620,5 +621,30 @@ describe('buildGroundingContext with memory deps', () => {
     const res = await buildGroundingContext('Eiffel Tower height', 'brave', undefined, 1, 2000);
     expect(res.error).toBeUndefined();
     expect(res.results).toHaveLength(2);
+  });
+
+  it('aborts an in-flight search when the turn signal aborts', async () => {
+    duckDuckGoProvider.search = (_query, _apiKey, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(newAbortError()));
+      });
+    const controller = new AbortController();
+    const pending = buildGroundingContext('weather today', 'duckduckgo', undefined, 1, 2000, {
+      signal: controller.signal,
+    });
+    const assertion = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await assertion;
+  });
+
+  it('treats an aborted search as a stop, not a failure', async () => {
+    // The provider path must surface AbortError (not convert it to an
+    // error result), so the UI exits silently instead of showing failure.
+    duckDuckGoProvider.search = async () => {
+      throw newAbortError();
+    };
+    await expect(
+      buildGroundingContext('weather today', 'duckduckgo', undefined, 1, 2000, {})
+    ).rejects.toMatchObject({ name: 'AbortError' });
   });
 });

@@ -64,6 +64,16 @@ describe('exportThread clipboard fallback', () => {
     );
   });
 
+  it('includes attached file labels in the markdown', async () => {
+    const t = thread();
+    t.nodes['u1'] = {
+      ...t.nodes['u1']!,
+      attachment: { label: 'statement.pdf', kind: 'pdf', block: 'text' },
+    };
+    await exportThread(t, 'md');
+    expect(String(setStringMock.mock.calls[0]![0])).toContain('_Attached: statement.pdf_');
+  });
+
   it('reports unavailable when the clipboard write itself fails', async () => {
     setStringMock.mockRejectedValueOnce(new Error('no clipboard'));
     await exportThread(thread(), 'md');

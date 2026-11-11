@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
 import Animated, {
@@ -90,6 +90,7 @@ export default function PromptInputBar({
   onStop,
   onBlur,
   onAttach,
+  attaching,
   attachmentLabel,
   onRemoveAttachment,
   canSend,
@@ -105,6 +106,8 @@ export default function PromptInputBar({
   onStop?: () => void;
   onBlur?: () => void;
   onAttach?: () => void;
+  /** File picked, text being extracted (render + OCR takes seconds). */
+  attaching?: boolean;
   /** Saved page / file / canvas text riding along with the next message. */
   attachmentLabel?: string;
   onRemoveAttachment?: () => void;
@@ -240,10 +243,16 @@ export default function PromptInputBar({
                 onAttach();
               }}
               hitSlop={4}
+              disabled={attaching}
               accessibilityRole="button"
-              accessibilityLabel="Attach a text file as context"
+              accessibilityLabel="Attach a PDF, image, or text file as context"
+              accessibilityState={{ busy: attaching }}
             >
-              <Icon name="add" size={22} />
+              {attaching ? (
+                <ActivityIndicator size={22} color={theme.textMuted} />
+              ) : (
+                <Icon name="add" size={22} />
+              )}
             </Pressable>
           )}
           <Pressable

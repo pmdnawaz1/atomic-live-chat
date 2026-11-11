@@ -30,7 +30,10 @@ the full architecture and rationale.
 ```
 src/
   account/      sign-in / registration UI (works against ../server; app is fully usable signed out)
-  attachments/  text-file picker → sent as context for the next reply
+  attachments/  PDF / image / text picker → files persisted in app
+                storage, text extracted on-device (render + ML Kit OCR);
+                bubbles preview the file (tap to view), Sources opens the
+                extracted text
   backup/       full backup (threads + memory + settings) to a user-chosen folder, restore/merge
   chat/         chat UI (message list, input, streaming, canvas editor, reader, search-results sheet,
                 per-thread settings sheet, export actions, per-turn trace viewer, history sidebar)
