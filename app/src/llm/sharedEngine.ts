@@ -147,6 +147,9 @@ interface Engine {
   /** Conversation currently held in the KV cache. */
   conversation: string | null;
   history: ChatMessage[];
+  /** Shared leading system messages prefilled once and forked by every thread. */
+  prefixKey: string | null;
+  prefixPos: number;
 }
 
 let engine: Engine | null = null;
@@ -198,6 +201,8 @@ async function loadEngine(resource: LLMModel): Promise<Engine> {
       generate: onWorker(generateWorklet),
       conversation: null,
       history: [],
+      prefixKey: null,
+      prefixPos: 0,
     };
   } catch (e) {
     preprocessor.dispose();
@@ -243,6 +248,45 @@ async function prefillHistory(e: Engine, count: number): Promise<void> {
   e.preprocessor.clear();
 }
 
+function sharedPrefix(messages: readonly ChatMessage[]): ChatMessage[] {
+  const prefix: ChatMessage[] = [];
+  for (const m of messages) {
+    if (m.role !== 'system') break;
+    prefix.push(m);
+  }
+  return prefix;
+}
+
+/**
+ * Prefills the invariant leading system messages once. Every conversation is
+ * then a fork from `prefixPos` via `runner.reset(pos)`, so switching threads
+ * never re-pays for the persona/system prompt.
+ */
+async function ensurePrefix(e: Engine, messages: readonly ChatMessage[]): Promise<number> {
+  const prefix = sharedPrefix(messages);
+  const key = JSON.stringify(prefix);
+  if (e.prefixKey === key) return prefix.length;
+  e.prefixKey = null;
+  e.runner.reset(0);
+  if (prefix.length > 0) {
+    const prompt = e.preprocessor.process(prefix, prefix.length, { addGenPrompt: false });
+    await e.prefill(prompt);
+    e.preprocessor.clear();
+  }
+  e.prefixKey = key;
+  e.prefixPos = e.runner.getKVCacheState().pos;
+  return prefix.length;
+}
+
+/** Resets to the shared prefix and prefills only this conversation's tail. */
+async function primeHistory(e: Engine, messages: readonly ChatMessage[]): Promise<void> {
+  const prefixCount = await ensurePrefix(e, messages);
+  e.runner.reset(e.prefixPos);
+  e.history = [...messages];
+  const tail = e.history.length - prefixCount;
+  if (tail > 0) await prefillHistory(e, tail);
+}
+
 function contentLength(m: ChatMessage): number {
   return typeof m.content === 'string' ? m.content.length : 0;
 }
@@ -272,9 +316,7 @@ async function makeRoom(e: Engine, text: string): Promise<void> {
   // Start on a user turn so the template stays well-formed.
   while (kept.length > 0 && kept[0]!.role !== 'user') kept.shift();
 
-  e.runner.reset();
-  e.history = [...system, ...kept];
-  await prefillHistory(e, e.history.length);
+  await primeHistory(e, [...system, ...kept]);
 }
 
 /** Makes `conversation` the one held in the KV cache, prefilling `messages` if it isn't. */
@@ -286,13 +328,12 @@ export function switchConversation(
   return enqueue(async () => {
     const e = current(modelKey);
     if (e.conversation === conversation) return;
-    e.runner.reset();
-    e.history = [...messages];
-    e.conversation = conversation;
     try {
-      await prefillHistory(e, e.history.length);
+      await primeHistory(e, messages);
+      e.conversation = conversation;
     } catch (err) {
       e.conversation = null;
+      e.prefixKey = null;
       e.runner.reset();
       throw err;
     }
@@ -315,16 +356,15 @@ export function sendTurn(
   return enqueue(async () => {
     const e = current(modelKey);
     if (e.conversation !== conversation) {
-      e.runner.reset();
-      e.history = [...reseed()];
-      e.conversation = conversation;
       try {
-        await prefillHistory(e, e.history.length);
+        await primeHistory(e, reseed());
+        e.conversation = conversation;
       } catch (err) {
         // Same contract as switchConversation: a failed reseed must not leave
         // the conversation marked current with an empty cache, or later turns
         // skip the reseed and generate in the wrong context.
         e.conversation = null;
+        e.prefixKey = null;
         e.runner.reset();
         throw err;
       }
@@ -355,13 +395,7 @@ export function sendTurn(
   });
 }
 
-/**
- * One-shot turn that leaves no trace: resets the KV cache, runs a single
- * system+user exchange (used for the intent-classifier second opinion), then
- * resets again with no conversation marked current — so the next real turn
- * reseeds its own history. Costs one extra reseed of the live conversation;
- * only call this where that tradeoff is worth it (rare, unsure turns).
- */
+/** Branch from live history for classification, then rewind the cache. */
 export function runEphemeralTurn(
   modelKey: string,
   systemPrompt: string,
@@ -370,29 +404,43 @@ export function runEphemeralTurn(
 ): Promise<string> {
   return enqueue(async () => {
     const e = current(modelKey);
-    e.runner.reset();
-    const exchange: ChatMessage[] = [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: text },
-    ];
-    e.history = exchange;
-    e.conversation = '__ephemeral__';
+    const savedPos = e.runner.getKVCacheState().pos;
+    const savedConversation = e.conversation;
+    const savedHistory = [...e.history];
+    const hasLiveConversation =
+      savedConversation !== null && savedHistory.length > 0 && savedPos > 0;
     try {
-      await prefillHistory(e, e.history.length);
-      const genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
-      const response = await e.generate(
-        e.runner,
-        genPrompt,
-        genConfig,
-        e.eosToken,
-        () => undefined
-      );
-      e.preprocessor.clear();
-      return response;
+      let genPrompt: Prompt;
+      if (hasLiveConversation) {
+        // Branch off the live KV: the classifier instruction is carried inside
+        // a synthetic user turn, so no system message is inserted mid-stream.
+        // After generation we rewind to savedPos — the live prefix is intact.
+        const synthetic: ChatMessage = {
+          role: 'user',
+          content: `${systemPrompt}\n\n${text}`,
+        };
+        const probeHistory = [...e.history, synthetic];
+        const diff = e.preprocessor.process(probeHistory, 1, { addGenPrompt: false });
+        await e.prefill(diff);
+        genPrompt = e.preprocessor.process(probeHistory, 0, { addGenPrompt: true });
+      } else {
+        // Cold start: no live KV to preserve, use a standalone exchange.
+        e.prefixKey = null;
+        e.runner.reset();
+        const exchange: ChatMessage[] = [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: text },
+        ];
+        await primeHistory(e, exchange);
+        e.conversation = '__ephemeral__';
+        genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
+      }
+      return await e.generate(e.runner, genPrompt, genConfig, e.eosToken, () => undefined);
     } finally {
-      e.runner.reset();
-      e.conversation = null;
-      e.history = [];
+      if (!hasLiveConversation) e.prefixKey = null;
+      e.runner.reset(savedPos);
+      e.conversation = savedConversation;
+      e.history = savedHistory;
       e.preprocessor.clear();
     }
   });

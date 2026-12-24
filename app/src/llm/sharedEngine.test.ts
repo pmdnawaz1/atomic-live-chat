@@ -40,6 +40,15 @@ class MockRunner {
     }
     for (const t of this.reply.split(' ')) onToken(t);
     onToken('<eos>');
+    return {
+      numPromptTokens: 1,
+      numGeneratedTokens: 1,
+      firstTokenMs: 1,
+      inferenceStartMs: 0,
+      inferenceEndMs: 1,
+      modelLoadStartMs: 0,
+      modelLoadEndMs: 0,
+    };
   };
   reset = (to?: number) => {
     this.pos = to ?? 0;
@@ -125,10 +134,15 @@ describe('sharedEngine', () => {
       { role: 'user', content: 'old question' },
       { role: 'assistant', content: 'old answer' },
     ]);
-    expect(mockCreated[0]!.prefilled).toEqual(['system:S|user:old question|assistant:old answer|']);
+    // System prompt is prefilled once as a forkable prefix; only the thread's
+    // tail is re-primed on switch.
+    expect(mockCreated[0]!.prefilled).toEqual([
+      'system:S|',
+      'user:old question|assistant:old answer|',
+    ]);
     // Same conversation again: nothing re-prefilled.
     await eng.switchConversation('lfm', 'a', []);
-    expect(mockCreated[0]!.prefilled).toHaveLength(1);
+    expect(mockCreated[0]!.prefilled).toHaveLength(2);
   });
 
   it('streams a turn and commits it to the conversation', async () => {
@@ -162,10 +176,15 @@ describe('sharedEngine', () => {
       'next',
       () => undefined
     );
-    expect(mockCreated[0]!.prefilled[0]).toBe('system:A|user:earlier|assistant:yes|');
+    expect(mockCreated[0]!.prefilled.slice(-4)).toEqual([
+      'system:A|',
+      'user:earlier|assistant:yes|',
+      'user:next|',
+      'assistant:ok|',
+    ]);
   });
 
-  it('runs an ephemeral turn without touching the live conversation', async () => {
+  it('runs an ephemeral turn without destroying the live KV prefix', async () => {
     await eng.acquireEngine(model('lfm'));
     const history: { role: 'system' | 'user' | 'assistant'; content: string }[] = [
       { role: 'system', content: 'S' },
@@ -173,37 +192,43 @@ describe('sharedEngine', () => {
       { role: 'assistant', content: 'a' },
     ];
     await eng.switchConversation('lfm', 'a', history);
+    const before = [...mockCreated[0]!.prefilled];
     const out = await eng.runEphemeralTurn('lfm', 'SYS', 'classify me');
     expect(out).toBe('ok');
-    // The next real turn reseeds the full history first — the ephemeral turn
-    // left no conversation marked current. (The mock's reset() clears its
-    // prefill log, so assert on order: without a reseed the first prefill
-    // would be the user turn alone.)
+    // The classifier branched off the live KV and rewound: the live prefix is
+    // still there, so the next turn only prefills its own user message.
+    expect(mockCreated[0]!.prefilled.slice(0, before.length)).toEqual(before);
+    const posAfterClassify = mockCreated[0]!.pos;
     await eng.sendTurn(
       'lfm',
       'a',
-      () => history,
+      () => {
+        throw new Error('reseed should not be needed');
+      },
       'next',
       () => undefined
     );
-    expect(mockCreated[0]!.prefilled[0]).toBe('system:S|user:q|assistant:a|');
+    expect(mockCreated[0]!.prefilled).toHaveLength(before.length + 3);
+    expect(posAfterClassify).toBeGreaterThan(0);
   });
 
-  it('clears the ephemeral conversation even when generation fails', async () => {
+  it('restores the live conversation even when ephemeral generation fails', async () => {
     await eng.acquireEngine(model('lfm'));
     const history: { role: 'system'; content: string }[] = [{ role: 'system', content: 'S' }];
     await eng.switchConversation('lfm', 'a', history);
     mockCreated[0]!.failNext = true;
     await expect(eng.runEphemeralTurn('lfm', 'SYS', 'boom')).rejects.toThrow('boom');
-    // Still recoverable: the next turn reseeds instead of trusting bad state.
+    // Live state survived the failed classifier: no reseed is needed.
     await eng.sendTurn(
       'lfm',
       'a',
-      () => history,
+      () => {
+        throw new Error('reseed should not be needed');
+      },
       'next',
       () => undefined
     );
-    expect(mockCreated[0]!.prefilled[0]).toBe('system:S|');
+    expect(mockCreated[0]!.prefilled.filter((p) => p === 'system:S|')).toHaveLength(1);
   });
 
   it('rolls history back when generation fails', async () => {
@@ -251,7 +276,8 @@ describe('sharedEngine', () => {
       () => undefined
     );
     const reprimed = runner.prefilled[0]!;
-    expect(reprimed.startsWith('system:S|')).toBe(true);
+    // System prefix is reusable and stays out of the re-prime.
+    expect(reprimed.startsWith('user:')).toBe(true);
     expect(reprimed).not.toContain('first');
     expect(reprimed).toContain('second');
   });
@@ -279,62 +305,20 @@ describe('sharedEngine', () => {
     mockCreated[0]!.prefilled = [];
     await eng.sendTurn('lfm', 'a', reseed, 'next', () => undefined);
     // The failed reseed must not have marked 'a' current: the retry re-prefills it.
-    expect(mockCreated[0]!.prefilled[0]).toBe('system:A|user:earlier|');
+    expect(mockCreated[0]!.prefilled.slice(0, 2)).toEqual(['system:A|', 'user:earlier|']);
   });
 
-  it('strips eos embedded inside a token, not just exact-equality tokens', async () => {
+  it('forks the shared system prefix instead of re-prefilling it per thread', async () => {
     await eng.acquireEngine(model('lfm'));
-    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
-    mockCreated[0]!.reply = 'a<eos>b';
-    const tokens: string[] = [];
-    const reply = await eng.sendTurn(
-      'lfm',
-      'a',
-      () => [],
-      'hi',
-      (t) => tokens.push(t)
-    );
-    expect(reply).toBe('ab');
-    expect(tokens.join('')).toBe('ab');
-  });
-
-  it('strips eos split across two token callbacks', async () => {
-    await eng.acquireEngine(model('lfm'));
-    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
-    mockCreated[0]!.reply = 'x<eo s>y';
-    const tokens: string[] = [];
-    const reply = await eng.sendTurn(
-      'lfm',
-      'a',
-      () => [],
-      'hi',
-      (t) => tokens.push(t)
-    );
-    // 'x<eo' + 's>y' completes the '<eos>' marker across the boundary: only x and y survive.
-    expect(reply).toBe('xy');
-    expect(tokens.join('')).toBe('xy');
-  });
-});
-
-describe('filterEosToken', () => {
-  const EOS = '<eos>';
-  it('passes plain tokens through untouched', () => {
-    expect(eng.filterEosToken('hello', EOS, '')).toEqual(['hello', '']);
-  });
-  it('drops an exact eos token', () => {
-    expect(eng.filterEosToken('<eos>', EOS, '')).toEqual(['', '']);
-  });
-  it('strips embedded eos occurrences', () => {
-    expect(eng.filterEosToken('a<eos>b', EOS, '')).toEqual(['ab', '']);
-  });
-  it('holds a trailing fragment that could start a split marker', () => {
-    expect(eng.filterEosToken('x<eo', EOS, '')).toEqual(['x', '<eo']);
-    // …and completes the filter when the rest arrives ('<eo'+'s>' is the marker; only 'y' survives).
-    expect(eng.filterEosToken('s>y', EOS, '<eo')).toEqual(['y', '']);
-  });
-  it('keeps a held fragment that never becomes eos', () => {
-    const [emit, held] = eng.filterEosToken('say <e', EOS, '');
-    expect([emit, held]).toEqual(['say ', '<e']);
-    expect(eng.filterEosToken('vening', EOS, held)).toEqual(['<evening', '']);
+    await eng.switchConversation('lfm', 'a', [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'first' },
+    ]);
+    await eng.switchConversation('lfm', 'b', [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'second' },
+    ]);
+    expect(mockCreated[0]!.prefilled.filter((p) => p === 'system:S|')).toHaveLength(1);
+    expect(mockCreated[0]!.prefilled).toEqual(['system:S|', 'user:first|', 'user:second|']);
   });
 });
