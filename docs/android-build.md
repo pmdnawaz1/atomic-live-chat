@@ -5,14 +5,14 @@ This doc covers producing installable APKs from this repo. The app targets
 
 ## One-time toolchain setup
 
-Everything lives under `.toolchain/` (gitignored). Node 20, Temurin JDK 17,
+Everything lives under `.toolchain/` (gitignored). Node 26, Temurin JDK 17,
 Gradle 9.3.1, Android SDK (platforms + build-tools 35/36), NDK 27, CMake,
 platform-tools (adb):
 
 ```sh
 mkdir -p .toolchain/dl && cd .toolchain/dl
-# Node 20 (pick latest v20 from https://nodejs.org/dist/index.json)
-curl -sL -o node.tar.xz "https://nodejs.org/dist/v20.20.2/node-v20.20.2-linux-x64.tar.xz"
+# Node 26 (pick latest v26 from https://nodejs.org/dist/index.json)
+curl -sL -o node.tar.xz "https://nodejs.org/dist/v26.13.0/node-v26.13.0-linux-x64.tar.xz"
 # Temurin JDK 17
 curl -sL -o jdk.tar.gz "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
 # Android command-line tools + adb
@@ -78,33 +78,21 @@ gradle assembleDebug --max-workers=4 -x lint
 
 ## Release APK (signed with your own key)
 
-`android/` is generated, so the signing wiring below must be re-applied after
-every `prebuild --clean`:
+Expo applies `app/scripts/withReleaseSigning.js` on prebuild. For an existing
+generated project, run `npx expo prebuild --platform android` from `app/` first.
+Release builds require a PKCS12 upload key with alias `upload` and matching
+store and key passwords. Keep the key and password outside the repo and
+back them up securely. Reuse the registered key for subsequent uploads.
 
-1. Generate a keystore (keep it OUT of git):
-   ```sh
-   keytool -genkeypair -keystore .toolchain/release.keystore -alias personalsmartai \
-     -keyalg RSA -keysize 2048 -validity 10000
-   ```
-2. In `app/android/app/build.gradle`, add a `release` block under
-   `signingConfigs` reading `MYAPP_RELEASE_STORE_FILE`,
-   `MYAPP_RELEASE_STORE_PASSWORD`, `MYAPP_RELEASE_KEY_ALIAS`,
-   `MYAPP_RELEASE_KEY_PASSWORD` (via `findProperty`, falling back to the
-   debug values), and point the `release` build type at
-   `signingConfigs.release`.
-3. Put the four `MYAPP_RELEASE_*` properties in
-   `.toolchain/release-signing.properties` and have your env script append
-   that file to `$GRADLE_USER_HOME/gradle.properties` on every source.
-4. Build and verify:
-   ```sh
-   gradle assembleRelease --max-workers=4 -x lint
-   # → app/build/outputs/apk/release/app-release.apk
-   apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
-   aapt dump badging app/build/outputs/apk/release/app-release.apk | grep -E '^package|native-code'
-   ```
+Set `PSAI_UPLOAD_STORE_FILE` to the absolute keystore path and
+`PSAI_UPLOAD_PASSWORD` to its password. On the release workstation, load
+the private environment file and build from `app/android/`.
 
-`arm64-v8a`-only is set via `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a`
-in the env script (faster builds; drop it for universal APKs).
+```sh
+. "$HOME/.android/personal-smart-ai/signing.env"
+gradle :app:assembleRelease -PreactNativeArchitectures=arm64-v8a
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
 
 ## Release App Bundle (.aab)
 
@@ -113,8 +101,8 @@ and device testing). The same signing config from the Release APK section
 applies; only the Gradle task and output change:
 
 ```sh
-cd android
-gradle bundleRelease 
+gradle :app:bundleRelease -PreactNativeArchitectures=arm64-v8a
+jarsigner -verify app/build/outputs/bundle/release/app-release.aab
 ```
 
 Output: `android\app\build\outputs\bundle\release\app-release.aab`. The

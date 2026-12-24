@@ -40,7 +40,8 @@
           "faceIDPermission": false
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      "./scripts/withReleaseSigning.js"
     ]
   }
 }

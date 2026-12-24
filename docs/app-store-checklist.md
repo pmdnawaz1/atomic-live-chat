@@ -39,7 +39,7 @@ This comprehensive checklist details the requirements and best practices for dev
 ## 3. Review Prep & Testing
 
 ### Google Play Store
-* **Closed Testing Phase:** For new personal developer accounts, you must run a closed test with at least **20 active testers for 14 consecutive days** before production access is granted.
+* **Closed testing** for [personal accounts created after November 13, 2023](https://support.google.com/googleplay/android-developer/answer/14151465) requires at least **12 testers opted in continuously for 14 days** before applying for production access.
 * **Credentials:** Provide a working demo username, password, and instructions in the Play Console if your app requires authentication.
 
 ### Apple App Store
@@ -81,7 +81,7 @@ This comprehensive checklist details the requirements and best practices for dev
 | Sensitive permissions | We don't plan to request Location/SMS/Call Log. Camera/mic only if a future feature needs them, each justified individually. |
 | App Tracking Transparency | Not required unless we add ad SDKs or cross-app tracking — currently out of scope, so no ATT prompt needed. |
 | Sign in with Apple | Only triggered if we add Google/Facebook login. If accounts ship with any third-party social login, Sign in with Apple ships alongside it, not after. |
-| Google closed testing (20 testers / 14 days) | Plan for a closed testing track ahead of the intended production date, not the week before. |
+| Google closed testing (12 testers / 14 days) | Plan for a closed testing track ahead of the intended production date, not the week before. |
 | Apple Rule 2.1 (fully functional, no placeholders) | No screen ships to TestFlight/App Review with stub/placeholder content — model manager, browser, and chat must all be genuinely functional, not mocked, before submission. |
 | Reviewer access / demo credentials | Prepare demo login (if accounts exist) and short reviewer notes explaining on-device model download flow, since first-run requires downloading a model. |
 | TestFlight beta | Run an external TestFlight beta before submitting for review. |
