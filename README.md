@@ -1,51 +1,107 @@
 # Atomic Live Chat
 
-A mobile chat app (Android + iOS) with local, private, offline-capable
-inference plus a built-in browser for live web search — see [docs/project-plan.md](docs/project-plan.md)
-for the full architecture and rationale.
+**Chat offline on your phone. Search the web when you need a current answer.**
 
-## Repo map
+Atomic Live Chat runs language models directly on your device. Download a model
+once or import a compatible GGUF file, then chat without an account or an
+internet connection. Turn on web search to bring in recent information and
+open cited sources in the built-in browser.
 
-| Path | What |
-|---|---|
-| `app/` | Expo React Native app (see `app/README.md`). Usable fully offline and signed out. Includes the response eval harness (`app/scripts/eval/`). |
-| `server/` | Own-server backend: **accounts and sync only** (see `server/README.md` + `server/API_CONTRACT.md`). No inference, no search traffic, no API keys. |
-| `docs/` | Start at `docs/README.md` (index): `backlog.md` (live backlog), `gap-ledger.md` (audit ledger), `maintenance.md` (doc process), `audits/` (dated audit reports), `sota-gap-analysis.md` (academic SOTA gap analysis), `phase2-plan.md`, `app-store-checklist.md`, `android-build.md`, `marketing.md`, `plans/` (approved designs). |
-| `docs/project-plan.md` | Project plan: architecture, model catalog, milestones. |
-| `docs/memory-pipeline.md` | Memory-pipeline tech plan (per-message pipeline, SQLite, caches, phases 0–5). |
+**Status** · Android is the primary development target. iOS still needs device
+testing. PDF extraction currently works on Android only.
 
-## External website
+[Run on Android](#run-on-android) · [Privacy](#what-leaves-your-phone) · [Evaluate answers](#evaluate-answers) · [Documentation](docs/README.md)
 
-Copy [app/.env.example](app/.env.example) to `app/.env.local` or set the
-same variables in the build environment. Expo embeds them in the app bundle.
-Use public values only. Keep credentials and signing keys outside the bundle.
+## What you can do
 
-- `EXPO_PUBLIC_WEBSITE_URL` opens the HTTPS site from Settings.
-- `EXPO_PUBLIC_PRIVACY_POLICY_URL` overrides the default `<website>/privacy/` path.
-- `EXPO_PUBLIC_CONTACT_EMAIL` enables the feedback link.
+- **Compare replies.** Edit a prompt, regenerate an answer, and switch between versions.
+- **Ask about a file.** Attach text, extract text from images with on-device OCR, or ask about a PDF on Android.
+- **Keep context.** Pin notes and retrieve relevant details from earlier conversations.
+- **Choose a model.** Run a [catalog model](app/src/models/catalog.ts) with ExecuTorch or import a GGUF model with llama.rn.
+- **Take your work with you.** Export a conversation as Markdown or PDF, or create a local backup.
 
-Missing or invalid links stay hidden. Rebuild after changing production values.
-Verify the privacy page before submitting a release.
+## What leaves your phone
 
-## Verification
+| Action | Data flow |
+| --- | --- |
+| Chat offline | The model generates replies on your phone. |
+| Download a model | Your phone contacts the model host. Imported local files skip this step. |
+| Search or open a citation | Your phone sends the query to the search provider and requests pages directly from websites. |
+| Enable account sync | The configured server receives synced conversations, settings, and memory. The server operator can read this data. |
+| Create a share link | Anyone with the link can read the shared snapshot. |
 
-- App: `npm run typecheck`, `npm run lint`, `npm test -- --ci` (see `app/package.json`).
-- Server: `npm run typecheck`, `npm test` (DB-free; route tests use `app.inject`).
-- Both run in CI on push (`.github/workflows/ci.yml`).
-- Real-device checklist: edit/regenerate/version-flip, KV-cache calibration,
-  background-execution behavior, two-device sync run.
+The [optional server](server/README.md) handles accounts, sync, and sharing.
+It does not run models or proxy searches. Provider API keys stay in device
+secure storage. **Backup files are unencrypted**, so store them somewhere private.
 
-## Android APKs
+## Run on Android
+
+Use Node.js 22 or newer, npm, JDK 17, and the [Android toolchain](docs/android-build.md).
+Connect an Android phone with USB debugging enabled. The app uses native modules
+and requires an Expo development build. Expo Go cannot run it.
+
+From the repository root, run the following commands.
 
 ```sh
 cd app
-npx expo prebuild --platform android   # generates android/ (gitignored)
-cd android
-./gradlew assembleDebug --max-workers=1 -x lint    # → app/build/outputs/apk/debug/app-debug.apk; needs Metro over `adb reverse`
-./gradlew assembleRelease --max-workers=1 -x lint  # → app/build/outputs/apk/release/app-release.apk; standalone, but needs release signing first
+npm install
+npx expo prebuild --platform android
+npm run android
 ```
 
-Release signing (keystore + `signingConfigs` in the generated
-`android/app/build.gradle`), toolchain setup, AAB, and troubleshooting:
-[docs/android-build.md](docs/android-build.md). Fuller version with
-Windows notes: `app/README.md`.
+On first launch, choose a model and let the download finish. To verify offline
+chat, enable airplane mode and send a message. Reconnect and enable search to
+try a question that needs current sources.
+
+See the [mobile guide](app/README.md) for Metro and device troubleshooting.
+The [Android build guide](docs/android-build.md) covers signing, standalone APKs,
+and Play Store bundles.
+
+## External website
+
+The website is maintained separately. To enable links in Settings, copy
+[app/.env.example](app/.env.example) to `app/.env.local` or set these variables
+in the build environment.
+
+| Variable | Purpose |
+| --- | --- |
+| `EXPO_PUBLIC_WEBSITE_URL` | HTTPS address for the website |
+| `EXPO_PUBLIC_PRIVACY_POLICY_URL` | Optional override for the default `<website>/privacy/` address |
+| `EXPO_PUBLIC_CONTACT_EMAIL` | Support inbox for feedback |
+
+Expo embeds these values in the app. Use public values only. Unconfigured
+links stay hidden. Rebuild after changing production values.
+
+## Evaluate answers
+
+The [evaluation harness](app/scripts/eval/README.md) runs prompts against a
+local llama.cpp server using the app's prompt assembly, grounding, and answer
+checks. After starting the model server, run the benchmark from `app/`.
+
+```sh
+node scripts/eval/run.mjs --runs 3
+```
+
+Compare the reports in `app/scripts/eval/reports/` using the same model,
+settings, and search fixtures. Review cited claims against the actual passages.
+A valid citation number alone cannot establish that a source supports a claim.
+
+The [Quality Lab](app/src/dev/quality/README.md) runs the same checks on device
+in debug builds. The model benchmark runs separately from pull request CI.
+
+## Contributing
+
+Start with the [backlog](docs/backlog.md) and [architecture](docs/architecture.md).
+For a bug report, include the device, OS, model, and steps to reproduce it.
+Use synthetic examples and remove private messages, credentials, and backups.
+
+Run checks from the package you changed after installing its dependencies.
+
+| Directory | Checks |
+| --- | --- |
+| [app/](app/README.md) | `npm run typecheck && npm run lint && npm test -- --ci && npx prettier --check .` |
+| [server/](server/README.md) | `npm run typecheck && npm test` |
+
+[CI](.github/workflows/ci.yml) runs both sets of checks on pushes and pull
+requests. For changes to inference or retrieval, include a before-and-after
+example and say which model and device you tested.
