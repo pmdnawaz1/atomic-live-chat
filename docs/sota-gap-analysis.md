@@ -1,6 +1,6 @@
 # Academic & Production Gap Analysis: ChatGPT, Claude & On-Device AI vs. State-of-the-Art (arXiv)
 
-**Author:** Personal Smart AI Engineering Team
+**Author:** Atomic Live Chat Engineering Team
 **Date:** October 2026
 **Scope:** Comprehensive architectural gap analysis comparing commercial AI chat systems (ChatGPT, Claude, Apple Intelligence), peer-reviewed state-of-the-art literature from arXiv (15 key papers), and our local-first mobile codebase (`app/` and `server/`).
 

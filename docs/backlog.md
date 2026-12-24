@@ -82,7 +82,7 @@ keys, shareable links. New `server/` dir; app unchanged when signed out.
 |---|------|-----------|--------|
 | F1 | Confirm GGUF cache→persistent migration runs (`ModelsScreen.tsx:248` still `copyToCacheDirectory: true`; `updateCustomModelUri` exists — verify the move before relying on it) | audit 2026-11-04-alignment B11 | ✅ Done (migration runs on every Models mount — audit §G) |
 | F2 | AAB packaging: checklist wants `.aab` for production but `android-build.md` covers APK only — add AAB/EAS steps or downgrade checklist to APK-first | audit 2026-11-04-alignment B10 | ✅ Done (.aab section in android-build.md) |
-| F3 | Confirm Play-listing title (`Smart AI: Private Offline Chat`) vs `app.json` name (`Personal Smart AI`) — intentional or drift? | audit 2026-11-04-alignment D2 | ⬜ Todo (pre-submission) |
+| F3 | Match the Play listing draft and app display name | audit 2026-11-04-alignment | ✅ Done — Atomic Live Chat |
 
 | F4 | Reader mode for a single long message (phase2-plan §3 P1) — implement or drop from the plan | audit 2026-11-04-alignment §G | ✅ Done (ReaderSheet + bubble action; chatLogic suite green) |
 | F5 | Check-in nudge / scheduled tips (phase2-plan §6) — confirm descoped or implement + track | audit 2026-11-04-alignment §G | ➖ Descoped (confirmed; immediate-only notifications ship instead) |

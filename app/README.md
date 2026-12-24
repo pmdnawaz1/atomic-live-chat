@@ -1,4 +1,4 @@
-# Personal Smart AI (mobile)
+# Atomic Live Chat (mobile)
 
 React Native app: an on-device chat assistant with a built-in browser for
 live web search, so answers stay grounded in current internet data instead

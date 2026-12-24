@@ -1,4 +1,4 @@
-# Personal Smart AI — Project Plan
+# Atomic Live Chat — Project Plan
 
 A mobile chat app (Android + iOS) in the spirit of [Atomic Chat](https://atomic.chat) —
 local, private, offline-capable inference — plus two things Atomic Chat doesn't

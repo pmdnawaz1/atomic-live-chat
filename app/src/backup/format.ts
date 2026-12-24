@@ -68,11 +68,11 @@ export function parseBackup(raw: string): { backup: Backup; skippedThreads: numb
     throw new BackupError("This file isn't valid JSON.");
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    throw new BackupError("This isn't a Personal Smart AI backup file.");
+    throw new BackupError("This isn't an Atomic Live Chat backup file.");
   }
   const d = data as Record<string, unknown>;
   if (d['format'] !== BACKUP_FORMAT) {
-    throw new BackupError("This isn't a Personal Smart AI backup file.");
+    throw new BackupError("This isn't an Atomic Live Chat backup file.");
   }
   if (typeof d['version'] !== 'number' || d['version'] > BACKUP_VERSION) {
     throw new BackupError(

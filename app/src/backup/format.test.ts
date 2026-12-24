@@ -75,7 +75,7 @@ describe('parseBackup rejects bad files', () => {
   });
 
   it('some other JSON file', () => {
-    expect(() => parseBackup('{"hello": 1}')).toThrow(/isn't a Personal Smart AI backup/);
+    expect(() => parseBackup('{"hello": 1}')).toThrow(/isn't an Atomic Live Chat backup/);
   });
 
   it('a newer format version', () => {

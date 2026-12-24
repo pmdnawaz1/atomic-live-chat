@@ -154,7 +154,7 @@ earns links from Reddit and HN, and links are what move rankings.
 
 ## 6. Play Store listing (ready to paste)
 
-**Title (30):** `Smart AI: Private Offline Chat`
+**Title (30):** `Atomic Live Chat`
 
 **Short description (80):**
 `ChatGPT-style AI that runs on your phone. Works offline. No account. No tracking`

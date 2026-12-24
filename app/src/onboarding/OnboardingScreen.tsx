@@ -44,7 +44,7 @@ export default function OnboardingScreen() {
         <View style={[styles.logo, { backgroundColor: theme.accent }]}>
           <Icon name="sparkles" size={28} color={theme.textOnAccent} />
         </View>
-        <Text style={[styles.header, { color: theme.text }]}>Personal Smart AI</Text>
+        <Text style={[styles.header, { color: theme.text }]}>Atomic Live Chat</Text>
         <Text style={[styles.sub, { color: theme.textMuted }]}>
           A private assistant that lives on your phone.
         </Text>

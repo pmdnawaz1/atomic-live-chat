@@ -21,7 +21,8 @@ export const PERSONAS: Record<PersonaId, Persona> = {
     label: 'General Assistant',
     icon: 'chatbubble-ellipses-outline',
     description: 'Everyday questions, quick answers, day-to-day help.',
-    systemPrompt: "You are Smart AI, a sharp, friendly assistant that runs on the user's phone.",
+    systemPrompt:
+      "You are Atomic Live Chat, a sharp, friendly assistant that runs on the user's phone.",
     prefersGrounding: true,
     suggestedPrompts: [
       "What's the weather like today?",

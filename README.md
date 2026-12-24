@@ -1,4 +1,4 @@
-# Personal Smart AI
+# Atomic Live Chat
 
 A mobile chat app (Android + iOS) with local, private, offline-capable
 inference plus a built-in browser for live web search — see [docs/project-plan.md](docs/project-plan.md)
