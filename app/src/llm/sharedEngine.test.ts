@@ -321,4 +321,120 @@ describe('sharedEngine', () => {
     expect(mockCreated[0]!.prefilled.filter((p) => p === 'system:S|')).toHaveLength(1);
     expect(mockCreated[0]!.prefilled).toEqual(['system:S|', 'user:first|', 'user:second|']);
   });
+
+  it('reports prefill and time-to-first-token metrics for a turn', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      () => undefined
+    );
+    const m = eng.getLastTurnMetrics('lfm');
+    expect(m.prefillMs).toBeGreaterThanOrEqual(0);
+    expect(m.timeToFirstTokenMs).toBeGreaterThanOrEqual(0);
+    expect(m.modelLoadMs).toBeGreaterThanOrEqual(0);
+    expect(m.speculation.attempted).toBe(false);
+  });
+
+  it('keeps a verified draft prefix and streams it before the continuation', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'ok';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'q',
+      (t) => tokens.push(t),
+      undefined,
+      { text: 'the answer ok', source: 'history', matchWords: 3 }
+    );
+    expect(reply).toContain('the answer ok');
+    expect(tokens[0]).toContain('the answer ok');
+    const m = eng.getLastTurnMetrics('lfm');
+    expect(m.speculation.attempted).toBe(true);
+    expect(m.speculation.accepted).toBe(true);
+    expect(m.speculation.draftWords).toBe(3);
+  });
+
+  it('rejects a draft whose last token the target disagrees with', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'ok';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'q',
+      (t) => tokens.push(t),
+      undefined,
+      { text: 'the answer nope', source: 'web', matchWords: 3 }
+    );
+    expect(reply).toBe('ok');
+    expect(tokens.join('')).toBe('ok');
+    const m = eng.getLastTurnMetrics('lfm');
+    expect(m.speculation.attempted).toBe(true);
+    expect(m.speculation.accepted).toBe(false);
+  });
+
+  it('strips eos embedded inside a token, not just exact-equality tokens', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'a<eos>b';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      (t) => tokens.push(t)
+    );
+    expect(reply).toBe('ab');
+    expect(tokens.join('')).toBe('ab');
+  });
+
+  it('strips eos split across two token callbacks', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', [{ role: 'system', content: 'S' }]);
+    mockCreated[0]!.reply = 'x<eo s>y';
+    const tokens: string[] = [];
+    const reply = await eng.sendTurn(
+      'lfm',
+      'a',
+      () => [],
+      'hi',
+      (t) => tokens.push(t)
+    );
+    // 'x<eo' + 's>y' completes the '<eos>' marker across the boundary: only x and y survive.
+    expect(reply).toBe('xy');
+    expect(tokens.join('')).toBe('xy');
+  });
+});
+
+describe('filterEosToken', () => {
+  const EOS = '<eos>';
+  it('passes plain tokens through untouched', () => {
+    expect(eng.filterEosToken('hello', EOS, '')).toEqual(['hello', '']);
+  });
+  it('drops an exact eos token', () => {
+    expect(eng.filterEosToken('<eos>', EOS, '')).toEqual(['', '']);
+  });
+  it('strips embedded eos occurrences', () => {
+    expect(eng.filterEosToken('a<eos>b', EOS, '')).toEqual(['ab', '']);
+  });
+  it('holds a trailing fragment that could start a split marker', () => {
+    expect(eng.filterEosToken('x<eo', EOS, '')).toEqual(['x', '<eo']);
+    // …and completes the filter when the rest arrives ('<eo'+'s>' is the marker; only 'y' survives).
+    expect(eng.filterEosToken('s>y', EOS, '<eo')).toEqual(['y', '']);
+  });
+  it('keeps a held fragment that never becomes eos', () => {
+    const [emit, held] = eng.filterEosToken('say <e', EOS, '');
+    expect([emit, held]).toEqual(['say ', '<e']);
+    expect(eng.filterEosToken('vening', EOS, held)).toEqual(['<evening', '']);
+  });
 });

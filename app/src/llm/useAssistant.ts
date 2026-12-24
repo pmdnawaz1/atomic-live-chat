@@ -3,11 +3,14 @@ import { useResourceDownload } from 'react-native-executorch';
 import type { ChatMessage } from 'react-native-executorch/llm';
 import {
   acquireEngine,
+  getLastTurnMetrics,
   runEphemeralTurn,
   sendTurn,
   stopGeneration,
   switchConversation,
+  type GenerationMetrics,
 } from './sharedEngine';
+import type { DraftPrefix } from './speculation';
 import { CLASSIFY_MAX_NEW_TOKENS, CLASSIFY_SYSTEM_PROMPT, parseClassifyIntent } from './classify';
 import type { IntentKind } from '../memory/rewrite';
 import { getModelById } from '../models/catalog';
@@ -46,7 +49,13 @@ export interface AssistantSessionValue {
   isReady: boolean;
   error: Error | null;
   downloadProgress: number;
-  sendMessage: ((text: string, onToken: (token: string) => void) => Promise<void>) | undefined;
+  sendMessage:
+    | ((
+        text: string,
+        onToken: (token: string) => void,
+        draft?: DraftPrefix
+      ) => Promise<GenerationMetrics>)
+    | undefined;
   stop: (() => void) | undefined;
   modelLabel: string;
   /**
@@ -214,20 +223,22 @@ export function useBuiltinAssistant(
     phase,
     sendMessage:
       isReady && modelKey
-        ? async (text: string, onToken: (token: string) => void) => {
+        ? async (text: string, onToken: (token: string) => void, draft?: DraftPrefix) => {
             const reply = await sendTurn(
               modelKey,
               conversation,
               () => historyRef.current!,
               text,
               onToken,
-              { temperature: CHAT_TEMPERATURE, maxNewTokens: CHAT_MAX_NEW_TOKENS }
+              { temperature: CHAT_TEMPERATURE, maxNewTokens: CHAT_MAX_NEW_TOKENS },
+              draft
             );
             historyRef.current = [
               ...historyRef.current!,
               { role: 'user', content: text },
               { role: 'assistant', content: reply },
             ];
+            return getLastTurnMetrics(modelKey);
           }
         : undefined,
     stop: stopGeneration,

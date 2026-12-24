@@ -24,14 +24,46 @@ import {
   type ChatMessage,
   type ChatPreprocessor,
   type LLMGenerationConfig,
+  type LLMGenerationStats,
   type LLMRunner,
   type Prompt,
 } from 'react-native-executorch/llm';
 import { CHARS_PER_TOKEN, REPLY_RESERVE_TOKENS } from './generation';
+import { draftTokenAgrees, type DraftPrefix } from './speculation';
 
 const runtime = createWorkletRuntime({ name: 'SmartAIEngine' });
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** Wall-clock breakdown of one turn, surfaced through the trace viewer. */
+export interface GenerationMetrics {
+  prefillMs: number;
+  timeToFirstTokenMs: number;
+  decodeMs: number;
+  /** Non-zero only on the turn that actually loaded the model. */
+  modelLoadMs: number;
+  speculation: {
+    attempted: boolean;
+    accepted: boolean;
+    draftWords: number;
+    source: DraftPrefix['source'] | null;
+    overheadMs: number;
+  };
+}
+
+const emptyMetrics = (): GenerationMetrics => ({
+  prefillMs: 0,
+  timeToFirstTokenMs: 0,
+  decodeMs: 0,
+  modelLoadMs: 0,
+  speculation: {
+    attempted: false,
+    accepted: false,
+    draftWords: 0,
+    source: null,
+    overheadMs: 0,
+  },
+});
 
 /** Runs `fn` (a worklet or JSI host function) on the engine's worker runtime. */
 function onWorker<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => Promise<R> {
@@ -88,13 +120,18 @@ export function filterEosToken(
   return [cleaned.slice(0, cleaned.length - hold.length), hold];
 }
 
+interface GenerateResult {
+  text: string;
+  stats: LLMGenerationStats | undefined;
+}
+
 function generateWorklet(
   runner: LLMRunner,
   prompt: Prompt,
   genConfig: LLMGenerationConfig | undefined,
   eosToken: string,
   onToken: (token: string) => void
-): string {
+): GenerateResult {
   'worklet';
   let response = '';
   // NOTE: filterEosToken is inlined here rather than called — worklets can't
@@ -114,7 +151,7 @@ function generateWorklet(
     return [cleaned.slice(0, cleaned.length - hold.length), hold];
   };
   let held = '';
-  runner.generate(prompt, genConfig, (token: string) => {
+  const stats = runner.generate(prompt, genConfig, (token: string) => {
     const [emit, nextHeld] = filterInline(token, held);
     held = nextHeld;
     if (!emit) return;
@@ -128,7 +165,7 @@ function generateWorklet(
     response += tail;
     scheduleOnRN(onToken, tail);
   }
-  return response;
+  return { text: response, stats };
 }
 
 interface Engine {
@@ -143,10 +180,16 @@ interface Engine {
     genConfig: LLMGenerationConfig | undefined,
     eosToken: string,
     onToken: (token: string) => void
-  ) => Promise<string>;
+  ) => Promise<GenerateResult>;
   /** Conversation currently held in the KV cache. */
   conversation: string | null;
   history: ChatMessage[];
+  /** One-time load cost, attributed to the first turn that uses this engine. */
+  loadMs: number;
+  /** Timings for the turn currently in flight (only set inside sendTurn). */
+  timings: { prefillMs: number } | null;
+  /** Metrics from the most recently completed turn. */
+  lastMetrics: GenerationMetrics;
   /** Shared leading system messages prefilled once and forked by every thread. */
   prefixKey: string | null;
   prefixPos: number;
@@ -177,6 +220,7 @@ function disposeEngine(): void {
 
 async function loadEngine(resource: LLMModel): Promise<Engine> {
   const key = resource.modelPath;
+  const loadStart = Date.now();
   const tokenizerConfig = parseTokenizerConfig(
     JSON.parse(await RNBlobUtil.fs.readFile(resource.tokenizerConfigPath, 'utf8'))
   );
@@ -201,6 +245,9 @@ async function loadEngine(resource: LLMModel): Promise<Engine> {
       generate: onWorker(generateWorklet),
       conversation: null,
       history: [],
+      loadMs: Date.now() - loadStart,
+      timings: null,
+      lastMetrics: emptyMetrics(),
       prefixKey: null,
       prefixPos: 0,
     };
@@ -241,11 +288,40 @@ function current(key: string): Engine {
   return engine;
 }
 
+/** Metrics for the last completed turn on `key` (zeros before the first turn). */
+export function getLastTurnMetrics(key: string): GenerationMetrics {
+  if (!engine || engine.key !== key) return emptyMetrics();
+  return { ...engine.lastMetrics, speculation: { ...engine.lastMetrics.speculation } };
+}
+
 async function prefillHistory(e: Engine, count: number): Promise<void> {
   if (count <= 0) return;
   const prompt = e.preprocessor.process(e.history, count, { addGenPrompt: false });
+  const start = Date.now();
   await e.prefill(prompt);
+  if (e.timings) e.timings.prefillMs += Date.now() - start;
   e.preprocessor.clear();
+}
+
+/** Prefills raw text (used by the experimental draft path) with timing. */
+async function prefillText(e: Engine, text: string): Promise<void> {
+  if (!text) return;
+  const start = Date.now();
+  await e.prefill(text);
+  if (e.timings) e.timings.prefillMs += Date.now() - start;
+}
+
+/**
+ * The chat template's assistant turn opener — the difference between rendering
+ * with and without `addGenPrompt`. Prefilling this plus a draft lets the native
+ * runner continue from the draft with an empty continuation prompt.
+ */
+function assistantHeader(e: Engine): string {
+  const without = e.preprocessor.process(e.history, 0, { addGenPrompt: false });
+  const withGen = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
+  const a = String(without);
+  const b = String(withGen);
+  return b.startsWith(a) ? b.slice(a.length) : '';
 }
 
 function sharedPrefix(messages: readonly ChatMessage[]): ChatMessage[] {
@@ -351,7 +427,8 @@ export function sendTurn(
   reseed: () => readonly ChatMessage[],
   text: string,
   onToken: (token: string) => void,
-  genConfig?: LLMGenerationConfig
+  genConfig?: LLMGenerationConfig,
+  draft?: DraftPrefix
 ): Promise<string> {
   return enqueue(async () => {
     const e = current(modelKey);
@@ -374,12 +451,79 @@ export function sendTurn(
     const startPos = e.runner.getKVCacheState().pos;
     const startLen = e.history.length;
     e.history.push({ role: 'user', content: text });
+
+    const metrics = emptyMetrics();
+    metrics.modelLoadMs = e.loadMs;
+    e.timings = { prefillMs: 0 };
+    const turnStart = Date.now();
+    let firstTokenAt = 0;
+    const stream = (token: string) => {
+      if (!firstTokenAt) firstTokenAt = Date.now();
+      onToken(token);
+    };
+
     try {
       await prefillHistory(e, 1);
       const posAtEndOfUser = e.runner.getKVCacheState().pos;
       const genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
-      const response = await e.generate(e.runner, genPrompt, genConfig, e.eosToken, onToken);
+
+      let response = '';
+      let accepted = false;
+      let lastStats: LLMGenerationStats | undefined;
+
+      // ---- Experimental single-token-verified speculation ----
+      // A draft comes from an n-gram in the conversation/web context. We
+      // prefill all but its last word in one batched pass, ask the target for
+      // the next token (greedy), and keep the draft only when it agrees.
+      // This verifies the final draft token, not every token — deliberately
+      // conservative and off by default outside dev builds.
+      if (draft?.text.trim() && draft.source) {
+        const words = draft.text.trim().split(/\s+/).filter(Boolean);
+        const last = words.pop();
+        if (last && words.length > 0) {
+          const overheadStart = Date.now();
+          metrics.speculation.attempted = true;
+          metrics.speculation.draftWords = words.length + 1;
+          metrics.speculation.source = draft.source;
+          const header = assistantHeader(e);
+          await prefillText(e, `${header}${words.join(' ')}`);
+          const verdict = await e.generate(
+            e.runner,
+            '',
+            { temperature: 0, maxNewTokens: 1 },
+            e.eosToken,
+            () => undefined
+          );
+          accepted = draftTokenAgrees(verdict.text, last);
+          if (accepted) {
+            await prefillText(e, last);
+            const prefix = `${draft.text.trim()} `;
+            stream(prefix);
+            const continuation = await e.generate(e.runner, '', genConfig, e.eosToken, stream);
+            response = prefix + continuation.text;
+            lastStats = continuation.stats;
+          } else {
+            e.runner.reset(posAtEndOfUser);
+          }
+          metrics.speculation.overheadMs = Date.now() - overheadStart;
+        }
+      }
+
+      if (!accepted) {
+        const result = await e.generate(e.runner, genPrompt, genConfig, e.eosToken, stream);
+        response = result.text;
+        lastStats = result.stats;
+      }
+
       e.preprocessor.clear();
+      const total = Date.now() - turnStart;
+      metrics.prefillMs = Math.max(e.timings?.prefillMs ?? 0, lastStats?.prefillDurationMs ?? 0);
+      metrics.timeToFirstTokenMs = firstTokenAt ? firstTokenAt - turnStart : total;
+      metrics.decodeMs = Math.max(0, total - metrics.timeToFirstTokenMs);
+      metrics.speculation.accepted = accepted;
+      e.lastMetrics = metrics;
+      e.timings = null;
+
       // Rewind to the end of the user turn and commit the reply with its
       // proper closing delimiters, exactly like the library's session does.
       e.runner.reset(posAtEndOfUser);
@@ -387,6 +531,8 @@ export function sendTurn(
       await prefillHistory(e, 1);
       return response;
     } catch (err) {
+      e.timings = null;
+      e.lastMetrics = metrics;
       e.history.length = startLen;
       e.preprocessor.clear();
       e.runner.reset(startPos);
@@ -409,6 +555,8 @@ export function runEphemeralTurn(
     const savedHistory = [...e.history];
     const hasLiveConversation =
       savedConversation !== null && savedHistory.length > 0 && savedPos > 0;
+    const turnStart = Date.now();
+    e.timings = { prefillMs: 0 };
     try {
       let genPrompt: Prompt;
       if (hasLiveConversation) {
@@ -422,6 +570,7 @@ export function runEphemeralTurn(
         const probeHistory = [...e.history, synthetic];
         const diff = e.preprocessor.process(probeHistory, 1, { addGenPrompt: false });
         await e.prefill(diff);
+        if (e.timings) e.timings.prefillMs += Date.now() - turnStart;
         genPrompt = e.preprocessor.process(probeHistory, 0, { addGenPrompt: true });
       } else {
         // Cold start: no live KV to preserve, use a standalone exchange.
@@ -435,8 +584,15 @@ export function runEphemeralTurn(
         e.conversation = '__ephemeral__';
         genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
       }
-      return await e.generate(e.runner, genPrompt, genConfig, e.eosToken, () => undefined);
+      const result = await e.generate(e.runner, genPrompt, genConfig, e.eosToken, () => undefined);
+      const metrics = emptyMetrics();
+      metrics.prefillMs = e.timings.prefillMs;
+      metrics.timeToFirstTokenMs = Date.now() - turnStart;
+      metrics.decodeMs = metrics.timeToFirstTokenMs;
+      e.lastMetrics = metrics;
+      return result.text;
     } finally {
+      e.timings = null;
       if (!hasLiveConversation) e.prefixKey = null;
       e.runner.reset(savedPos);
       e.conversation = savedConversation;

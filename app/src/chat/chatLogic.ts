@@ -4,7 +4,7 @@ import { slotBudgets, type ContextOutput } from '../memory/context';
 import type { IntentKind } from '../memory/rewrite';
 import { estimateTokens, truncateToTokens } from '../memory/tokens';
 import { selectRelevantPassages } from '../search/passages';
-import type { TurnTrace, WebSearchTrace } from '../logging/traceLogger';
+import type { GenerationTrace, TurnTrace, WebSearchTrace } from '../logging/traceLogger';
 
 /**
  * Pure chat-UI logic shared by AssistantSession and its sheets/bars. Kept free
@@ -307,6 +307,10 @@ export interface TurnTraceInput {
   ctx?: ContextOutput;
   finalText: string;
   semanticCacheHit: boolean;
+  prefillMs?: number;
+  timeToFirstTokenMs?: number;
+  modelLoadMs?: number;
+  speculation?: GenerationTrace['speculation'];
 }
 
 /** Builds the execution trace for a completed turn (mirrors the new-turn shape). */
@@ -338,6 +342,10 @@ export function buildTurnTrace(input: TurnTraceInput): TurnTrace {
       tokensCount: estTokens,
       tokensPerSec: input.durationMs > 0 ? (estTokens / input.durationMs) * 1000 : 0,
       semanticCacheHit: input.semanticCacheHit,
+      prefillMs: input.prefillMs,
+      timeToFirstTokenMs: input.timeToFirstTokenMs,
+      modelLoadMs: input.modelLoadMs,
+      speculation: input.speculation,
     },
     writeback: {
       messageLogged: true,

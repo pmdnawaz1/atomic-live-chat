@@ -25,6 +25,24 @@ export interface GenerationTrace {
   tokensCount: number;
   tokensPerSec: number;
   semanticCacheHit: boolean;
+  /** Time spent filling the KV cache before the first token (ms). */
+  prefillMs?: number;
+  /** Turn start → first streamed token (ms). The metric users actually feel. */
+  timeToFirstTokenMs?: number;
+  /** One-time model load attributed to this turn, when it happened (ms). */
+  modelLoadMs?: number;
+  /** Experimental n-gram speculation outcome for this turn. */
+  speculation?: SpeculationTrace;
+}
+
+export interface SpeculationTrace {
+  attempted: boolean;
+  accepted: boolean;
+  /** Words in the drafted prefix (roughly tokens saved when accepted). */
+  draftWords: number;
+  source: 'history' | 'web' | 'fact' | null;
+  /** Extra verification/prefill cost (ms), including rejected attempts. */
+  overheadMs: number;
 }
 
 export interface WritebackTrace {
@@ -140,6 +158,12 @@ export function exportTracesFormatted(): string {
         }`,
         `Token Budget: Prompt ~${t.tokenBudget.totalPromptTokens} tok / Max ${t.tokenBudget.maxTokens} tok (Dropped: ${t.tokenBudget.droppedSlots.join(', ') || 'None'})`,
         `Generation: ${t.generation.durationMs}ms | ~${t.generation.tokensCount} tokens (~${t.generation.tokensPerSec.toFixed(1)} tok/s) | Cache Hit: ${t.generation.semanticCacheHit}`,
+        t.generation.timeToFirstTokenMs !== undefined
+          ? `Timing: prefill ${t.generation.prefillMs ?? 0}ms | TTFT ${t.generation.timeToFirstTokenMs}ms | load ${t.generation.modelLoadMs ?? 0}ms`
+          : '',
+        t.generation.speculation
+          ? `Speculation: ${t.generation.speculation.accepted ? 'accepted' : t.generation.speculation.attempted ? 'rejected' : 'off'} | ${t.generation.speculation.draftWords} words | overhead ${t.generation.speculation.overheadMs}ms`
+          : '',
         `Writeback: Logged: ${t.writeback.messageLogged} | Learned: ${t.writeback.factsLearned.join('; ') || 'None'} | Summary Rolled: ${t.writeback.summaryRolled}`,
         t.error ? `Error: ${t.error}` : 'Status: OK',
         '',

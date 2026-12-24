@@ -34,6 +34,9 @@ import {
   WebSearchTrace,
 } from '../logging/traceLogger';
 import type { AssistantSessionValue } from '../llm/useAssistant';
+import type { GenerationMetrics } from '../llm/sharedEngine';
+import { buildDraftPrefix, type DraftPrefix } from '../llm/speculation';
+import { isDevToolsEnabled } from '../dev';
 import { isCustomModelId } from '../llm/llamaEngine';
 import { buildSeed, estimatePathChars } from '../llm/seed';
 import { useChatStore } from '../store/chatStore';
@@ -342,26 +345,34 @@ export default function AssistantSession({
     setCachedDraft(threadId, v);
   };
 
-  const streamInto = async (text: string, assistantNodeId: string): Promise<string> => {
+  const streamInto = async (
+    text: string,
+    assistantNodeId: string,
+    draft?: DraftPrefix | null
+  ): Promise<{ text: string; metrics: GenerationMetrics | null }> => {
     let accumulated = '';
     let lastFlush = 0;
-    await sendMessage!(text, (token) => {
-      setWaitingForFirstToken(false);
-      accumulated += token;
-      const now = Date.now();
-      // Batch UI updates (~15/sec) instead of one state update per token —
-      // cuts re-renders substantially on longer responses with no
-      // perceptible loss of "liveness".
-      if (now - lastFlush > 65) {
-        lastFlush = now;
-        updateMessageContent(threadId, assistantNodeId, cleanAssistantReply(accumulated));
-        scrollToEnd();
-      }
-    });
+    const metrics = await sendMessage!(
+      text,
+      (token) => {
+        setWaitingForFirstToken(false);
+        accumulated += token;
+        const now = Date.now();
+        // Batch UI updates (~15/sec) instead of one state update per token —
+        // cuts re-renders substantially on longer responses with no
+        // perceptible loss of "liveness".
+        if (now - lastFlush > 65) {
+          lastFlush = now;
+          updateMessageContent(threadId, assistantNodeId, cleanAssistantReply(accumulated));
+          scrollToEnd();
+        }
+      },
+      draft ?? undefined
+    );
     const finalText = cleanAssistantReply(accumulated);
     updateMessageContent(threadId, assistantNodeId, finalText);
     scrollToEnd();
-    return finalText;
+    return { text: finalText, metrics: metrics ?? null };
   };
 
   /**
@@ -385,6 +396,7 @@ export default function AssistantSession({
     webTrace?: WebSearchTrace | null;
     ctx?: ReturnType<typeof buildContext>;
     room?: number;
+    draft?: ReturnType<typeof buildDraftPrefix> | null;
   }> => {
     const db = getMemoryDb();
     const history = path.map((n) => ({ role: n.role, content: n.content }));
@@ -516,6 +528,18 @@ export default function AssistantSession({
       stale: citationsStale,
     });
 
+    // Speculation lite: dev builds only for now. The draft is built from text
+    // already on the device (assistant turns, web passage, pinned facts) and
+    // is verified by the engine before any of it reaches the reply.
+    const draft = isDevToolsEnabled()
+      ? buildDraftPrefix({
+          query: plan.rewritten,
+          history,
+          webBlock: ctx.webBlock,
+          facts: [...pinnedNotes, ...plan.facts],
+        })
+      : null;
+
     const webTrace: WebSearchTrace | null = shouldGround
       ? buildWebSearchTrace({
           provider: searchProviderId,
@@ -541,6 +565,7 @@ export default function AssistantSession({
       webTrace,
       ctx,
       room,
+      draft,
     };
   };
 
@@ -656,13 +681,16 @@ export default function AssistantSession({
       });
       setStreamingMessageId(assistantId);
       let finalText: string;
+      let genMetrics: GenerationMetrics | null = null;
       if (prep.semanticReply !== undefined) {
         // Near-duplicate of a recent answer: reuse it with no model call.
         finalText = cleanAssistantReply(prep.semanticReply);
         setWaitingForFirstToken(false);
         updateMessageContent(threadId, assistantId, finalText);
       } else {
-        finalText = await streamInto(prep.promptText, assistantId);
+        const streamed = await streamInto(prep.promptText, assistantId, prep.draft ?? undefined);
+        finalText = streamed.text;
+        genMetrics = streamed.metrics;
       }
       succeeded = true;
       onPendingContextChange(null);
@@ -697,6 +725,10 @@ export default function AssistantSession({
           tokensCount: estTokens,
           tokensPerSec: durationMs > 0 ? (estTokens / durationMs) * 1000 : 0,
           semanticCacheHit: prep.semanticReply !== undefined,
+          prefillMs: genMetrics?.prefillMs,
+          timeToFirstTokenMs: genMetrics?.timeToFirstTokenMs,
+          modelLoadMs: genMetrics?.modelLoadMs,
+          speculation: genMetrics?.speculation,
         },
         writeback: {
           messageLogged: true,
@@ -792,6 +824,7 @@ export default function AssistantSession({
             webTrace,
             ctx,
             room,
+            draft: regenDraft,
           } = await preparePrompt(autoSend, false, turnAbort.signal);
           if (stopRequestedRef.current) {
             deleteBranchAction(threadId, targetNodeId);
@@ -800,12 +833,15 @@ export default function AssistantSession({
           if (citations?.length)
             setMessageCitations(threadId, targetNodeId, citations, citationsStale);
           let finalText: string;
+          let regenMetrics: GenerationMetrics | null = null;
           if (semanticReply !== undefined) {
             finalText = cleanAssistantReply(semanticReply);
             setWaitingForFirstToken(false);
             updateMessageContent(threadId, targetNodeId, finalText);
           } else {
-            finalText = await streamInto(promptText, targetNodeId);
+            const streamed = await streamInto(promptText, targetNodeId, regenDraft ?? undefined);
+            finalText = streamed.text;
+            regenMetrics = streamed.metrics;
           }
           persistRegeneratedReply(finalText, targetNodeId);
           addTurnTrace(
@@ -826,6 +862,10 @@ export default function AssistantSession({
               ctx,
               finalText,
               semanticCacheHit: semanticReply !== undefined,
+              prefillMs: regenMetrics?.prefillMs,
+              timeToFirstTokenMs: regenMetrics?.timeToFirstTokenMs,
+              modelLoadMs: regenMetrics?.modelLoadMs,
+              speculation: regenMetrics?.speculation,
             })
           );
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);

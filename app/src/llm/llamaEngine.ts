@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import type { SeedMessage } from './useAssistant';
+import type { GenerationMetrics } from './sharedEngine';
 import { CLASSIFY_MAX_NEW_TOKENS, CLASSIFY_SYSTEM_PROMPT, parseClassifyIntent } from './classify';
 import type { IntentKind } from '../memory/rewrite';
 import { probe, probeFail } from '../logging/probes';
@@ -232,7 +233,14 @@ export interface LlamaSession {
   error: Error | null;
   /** Local files don't download — 1 when ready, 0 while loading. */
   downloadProgress: number;
-  sendMessage: ((text: string, onToken: (token: string) => void) => Promise<void>) | undefined;
+  /** The GGUF fallback ignores the experimental draft hint. */
+  sendMessage:
+    | ((
+        text: string,
+        onToken: (token: string) => void,
+        draft?: unknown
+      ) => Promise<GenerationMetrics>)
+    | undefined;
   stop: (() => void) | undefined;
   modelLabel: string;
   /** One-shot intent label (see AssistantSessionValue.classify). History-free. */
@@ -306,22 +314,54 @@ export function useLlamaAssistant(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [modelUri]);
 
-  const sendMessage = useCallback(async (text: string, onToken: (token: string) => void) => {
-    const ctx = ctxRef.current;
-    if (!ctx) throw new Error('Custom model is not ready yet.');
-    if (busyRef.current) throw new Error('A reply is already generating.');
-    busyRef.current = true;
-    try {
-      const response = await generate(ctx, systemRef.current, historyRef.current, text, onToken);
-      historyRef.current = [
-        ...historyRef.current,
-        { role: 'user', content: text },
-        { role: 'assistant', content: response },
-      ];
-    } finally {
-      busyRef.current = false;
-    }
-  }, []);
+  const sendMessage = useCallback(
+    async (
+      text: string,
+      onToken: (token: string) => void,
+      _draft?: unknown
+    ): Promise<GenerationMetrics> => {
+      const ctx = ctxRef.current;
+      if (!ctx) throw new Error('Custom model is not ready yet.');
+      if (busyRef.current) throw new Error('A reply is already generating.');
+      busyRef.current = true;
+      const start = Date.now();
+      let firstTokenAt = 0;
+      try {
+        const response = await generate(
+          ctx,
+          systemRef.current,
+          historyRef.current,
+          text,
+          (token) => {
+            if (!firstTokenAt) firstTokenAt = Date.now();
+            onToken(token);
+          }
+        );
+        historyRef.current = [
+          ...historyRef.current,
+          { role: 'user', content: text },
+          { role: 'assistant', content: response },
+        ];
+        const total = Date.now() - start;
+        return {
+          prefillMs: 0,
+          timeToFirstTokenMs: firstTokenAt ? firstTokenAt - start : total,
+          decodeMs: firstTokenAt ? total - (firstTokenAt - start) : 0,
+          modelLoadMs: 0,
+          speculation: {
+            attempted: false,
+            accepted: false,
+            draftWords: 0,
+            source: null,
+            overheadMs: 0,
+          },
+        };
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    []
+  );
 
   const stop = useCallback(() => {
     stopLlamaContext(ctxRef.current);
