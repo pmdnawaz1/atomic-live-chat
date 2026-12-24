@@ -1,3 +1,5 @@
+import * as FileSystem from 'expo-file-system/legacy';
+import { removeThreadFiles } from '../attachments/files';
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { ChatThread, MessageNode, PersonaId, SearchResult, LegacyChatMessage } from '../types';
@@ -164,6 +166,7 @@ export const useChatStore = create<ChatState>()(
       setActiveThread: (threadId) => set({ activeThreadId: threadId }),
 
       deleteThread: (threadId) => {
+        removeThreadFiles(FileSystem, get().threads, threadId);
         set((state) => {
           const drafts = { ...state.drafts };
           delete drafts[threadId];
@@ -186,6 +189,7 @@ export const useChatStore = create<ChatState>()(
       },
 
       deleteAllThreads: () => {
+        removeThreadFiles(FileSystem, get().threads);
         set({ threads: [], activeThreadId: null, drafts: {} });
       },
 

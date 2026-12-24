@@ -1,3 +1,4 @@
+import type { ChatThread } from '../types';
 /**
  * Staged-file persistence: picked files are copied into app storage at
  * attach time so chat bubbles can preview them later (rendered thumbnails,
@@ -55,4 +56,22 @@ export async function deleteFileQuietly(fs: FileStore, uri: string | undefined):
   } catch {
     // Already gone — staged files must never break the composer.
   }
+}
+
+/** Delete only app-owned files no surviving thread references. */
+export function removeThreadFiles(fs: FileStore, threads: ChatThread[], id?: string): void {
+  if (!fs.documentDirectory) return;
+  const root = fs.documentDirectory + ATTACHMENTS_DIR;
+  const removed = new Set<string>();
+  const kept = new Set<string>();
+  for (const thread of threads) {
+    const files = id === undefined || thread.id === id ? removed : kept;
+    for (const node of Object.values(thread.nodes)) {
+      for (const uri of [node.attachment?.file, node.attachment?.thumb]) {
+        if (uri?.startsWith(root) && /^[a-z0-9_-][a-z0-9._-]*$/i.test(uri.slice(root.length)))
+          files.add(uri);
+      }
+    }
+  }
+  for (const uri of removed) if (!kept.has(uri)) void deleteFileQuietly(fs, uri);
 }

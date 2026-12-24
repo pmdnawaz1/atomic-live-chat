@@ -308,6 +308,22 @@ describe('sharedEngine', () => {
     expect(mockCreated[0]!.prefilled.slice(0, 2)).toEqual(['system:A|', 'user:earlier|']);
   });
 
+  it('rewinds a dense prefill and retries once with the question intact', async () => {
+    await eng.acquireEngine(model('lfm'));
+    await eng.switchConversation('lfm', 'a', []);
+    const runner = mockCreated[0]!;
+    const prefill = jest.spyOn(runner, 'prefill').mockImplementationOnce(() => {
+      runner.pos = 2048;
+      throw new Error('Error::NotSupported');
+    });
+    const stream = jest.fn();
+    await eng.sendTurn('lfm', 'a', () => [], 'x'.repeat(3757) + 'why?', stream);
+    expect(prefill.mock.calls[1]![0]).toMatch(/truncated.*why\?/s);
+    expect(prefill.mock.calls[1]![0].length).toBeLessThan(1900);
+    expect(runner.pos).toBeLessThan(2048);
+    expect(stream).toHaveBeenCalledTimes(1);
+  });
+
   it('forks the shared system prefix instead of re-prefilling it per thread', async () => {
     await eng.acquireEngine(model('lfm'));
     await eng.switchConversation('lfm', 'a', [

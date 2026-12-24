@@ -1,5 +1,11 @@
 import { describe, expect, it } from '@jest/globals';
-import { deleteFileQuietly, persistFileCopy, sanitizeFileLabel, type FileStore } from './files';
+import {
+  removeThreadFiles,
+  deleteFileQuietly,
+  persistFileCopy,
+  sanitizeFileLabel,
+  type FileStore,
+} from './files';
 
 function fakeFs(): FileStore & { calls: string[] } {
   const calls: string[] = [];
@@ -66,4 +72,23 @@ describe('deleteFileQuietly', () => {
     };
     await expect(deleteFileQuietly(failing, 'file:///x')).resolves.toBeUndefined();
   });
+});
+
+it('cleans up unique files and preserves shared and external paths', () => {
+  const fs = fakeFs();
+  const root = 'file:///doc/attachments/';
+  const threads = [
+    {
+      id: 'a',
+      nodes: {
+        n: { attachment: { file: root + 'a.pdf', thumb: root + 'shared.jpg' } },
+        x: { attachment: { file: root + '../other' } },
+      },
+    },
+    { id: 'b', nodes: { n: { attachment: { file: root + 'shared.jpg' } } } },
+  ] as unknown as Parameters<typeof removeThreadFiles>[1];
+  removeThreadFiles(fs, threads, 'a');
+  expect(fs.calls).toEqual(['delete:' + root + 'a.pdf']);
+  removeThreadFiles(fs, threads.slice(1));
+  expect(fs.calls).toContain('delete:' + root + 'shared.jpg');
 });

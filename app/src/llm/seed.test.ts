@@ -10,7 +10,7 @@ jest.mock('react-native-executorch', () => ({
   },
 }));
 
-import { seedBudgetChars } from './seed';
+import { buildSeed, seedBudgetChars } from './seed';
 import { getModelById } from '../models/catalog';
 import { CHARS_PER_TOKEN, REPLY_RESERVE_TOKENS } from './generation';
 import type { ChatThread } from '../types';
@@ -37,4 +37,18 @@ describe('seedBudgetChars', () => {
   it('never drops below the 1024-char floor', () => {
     expect(seedBudgetChars(threadWith('lfm2_5_1_2b'))).toBeGreaterThanOrEqual(1024);
   });
+});
+
+it('restores bounded attachment context without changing the stored question', () => {
+  const node = {
+    role: 'user',
+    content: 'why?',
+    parentId: null,
+    attachment: { block: 'report'.repeat(10000) },
+  };
+  const thread = { nodes: { a: node } } as unknown as ChatThread;
+  const content = buildSeed(thread, 'a')[0]!.content;
+  expect(content).toMatch(/^report.*why\?$/s);
+  expect(content.length).toBeLessThanOrEqual(seedBudgetChars(thread));
+  expect(node.content).toBe('why?');
 });

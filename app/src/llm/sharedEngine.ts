@@ -395,6 +395,13 @@ async function makeRoom(e: Engine, text: string): Promise<void> {
   await primeHistory(e, [...system, ...kept]);
 }
 
+// The attachment comes first and the question comes last.
+function shortenPrompt(text: string, limit: number): string {
+  const marker = '\n[… truncated …]\n';
+  const head = Math.floor((limit - marker.length) / 2);
+  return text.slice(0, head) + marker + text.slice(head + marker.length - limit);
+}
+
 /** Makes `conversation` the one held in the KV cache, prefilling `messages` if it isn't. */
 export function switchConversation(
   modelKey: string,
@@ -448,6 +455,10 @@ export function sendTurn(
     }
 
     await makeRoom(e, text);
+    // Leave headroom for template tokens and denser-than-English OCR.
+    const { pos, maxSeqLen } = e.runner.getKVCacheState();
+    const cap = Math.floor((maxSeqLen - pos - REPLY_RESERVE_TOKENS - 64) * 2.5);
+    if (cap >= 128 && text.length > cap) text = shortenPrompt(text, cap);
     const startPos = e.runner.getKVCacheState().pos;
     const startLen = e.history.length;
     e.history.push({ role: 'user', content: text });
@@ -463,7 +474,19 @@ export function sendTurn(
     };
 
     try {
-      await prefillHistory(e, 1);
+      try {
+        await prefillHistory(e, 1);
+      } catch (error) {
+        // Retry only before streaming. Undo any partial native writes first.
+        if (text.length < 512 || !/NotSupported|tensor resize/i.test(String(error))) throw error;
+        e.runner.reset(startPos);
+        e.preprocessor.clear();
+        e.history[startLen] = {
+          role: 'user',
+          content: shortenPrompt(text, Math.floor(text.length / 2)),
+        };
+        await prefillHistory(e, 1);
+      }
       const posAtEndOfUser = e.runner.getKVCacheState().pos;
       const genPrompt = e.preprocessor.process(e.history, 0, { addGenPrompt: true });
 

@@ -25,7 +25,18 @@ export function seedBudgetChars(thread: ChatThread): number {
  */
 export function buildSeed(thread: ChatThread, tipId: string | null): SeedMessage[] {
   const path = getPath(thread, tipId);
-  return seedFromNodes(fitPathToBudget(path, seedBudgetChars(thread)));
+  const budget = seedBudgetChars(thread);
+  const kept = fitPathToBudget(path, budget);
+  let spare = Math.max(0, budget - estimatePathChars(kept));
+  const seed = seedFromNodes(kept);
+  for (let i = kept.length - 1; i >= 0 && spare > 2; i--) {
+    const block = kept[i]!.attachment?.block;
+    if (!block || kept[i]!.role !== 'user') continue;
+    const prefix = block.slice(0, spare - 2) + '\n\n';
+    seed[i] = { role: 'user', content: prefix + kept[i]!.content };
+    spare -= prefix.length;
+  }
+  return seed;
 }
 
 function seedFromNodes(path: MessageNode[]): SeedMessage[] {
