@@ -78,7 +78,7 @@ Our codebase features a **6-step per-message pipeline** in SQLite (`app/src/memo
   - **Prompt Cache** (*arXiv:2311.04934*): Caches attention states for constant system prompts and pinned facts. Reduces TTFT by up to 8x for long context prompts.
   - **LLM in a Flash** (*arXiv:2312.11514*): Avoids loading full model weights into DRAM by predicting neuron activation sparsity and streaming KV cache blocks from flash storage.
   - **Speculative Decoding** (*arXiv:2211.17192*): Uses a fast 0.5B draft model to generate candidate tokens that a 3.8B target model verifies in parallel.
-* **Our App Status**: We order prompt assembly deterministically (System → Facts → Summary → Memory → Web → User turn) with caller-ranked pinned facts (never re-sorted) to maximize llama.cpp / ExecuTorch KV prefix matching.
+* **Our App Status**: We order prompt assembly deterministically (System → Facts → Summary → Memory → Web → User turn) with caller-ranked pinned facts (never re-sorted) to maximize llama.cpp / ExecuTorch KV prefix matching. On top of that, `sharedEngine.ts` now forks a prefilled system-message prefix across threads via `runner.reset(pos)`, keeps the intent classifier from destroying the live KV cache, and records prefill / TTFT / model-load timings in turn traces. An experimental, dev-only "speculation lite" path (`llm/speculation.ts`) drafts short answer prefixes from chat/web text and verifies the last drafted token against the target before continuing. See [`on-device-latency.md`](on-device-latency.md). Full EAGLE-3 remains a gap: its learned draft model and multi-layer feature fusion are not exposed by the ExecuTorch RN runner.
 
 ### Dimension 3: Web Search, Retrieval & Graph RAG Grounding
 * **SOTA Standard**:

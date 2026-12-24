@@ -22,6 +22,8 @@ by accident. How to maintain all of it: [`maintenance.md`](maintenance.md).
 | Doc | What it is |
 |---|---|
 | [`android-build.md`](android-build.md) | Local toolchain (`.toolchain/`), debug + signed release APKs, troubleshooting. |
+| [`development-runtime.md`](development-runtime.md) | Development & runtime architecture: topology, prerequisites, workflows, env vars, ports, verification. |
+| [`on-device-latency.md`](on-device-latency.md) | Shared-KV prefix forking, latency traces, non-destructive classifier, and experimental n-gram speculation phone acceleration. |
 | [`app-store-checklist.md`](app-store-checklist.md) | Play Store + App Store requirements and how this app meets each one. |
 | [`marketing.md`](marketing.md) | Positioning, competitors, launch sequence, SEO plan, Play listing, Data Safety form. |
 | [`sota-gap-analysis.md`](sota-gap-analysis.md) | Academic SOTA gap analysis (MemGPT, RAG, on-device inference) vs our architecture. |
