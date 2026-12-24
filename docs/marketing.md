@@ -80,7 +80,7 @@ These change the messaging, so decide them before launch:
 3. **Hosted sync.** If you run a public sync server, the privacy policy's
    "operator can read synced chats" caveat applies to *you*. Either ship
    end-to-end encryption first or keep sync self-host only.
-4. **Domain and contact email** for the website (see `website/README.md`).
+4. **Domain and contact email** for the website (see `app/.env.example`).
 
 ## 4. Launch sequence
 
@@ -210,7 +210,7 @@ providers must be disclosed. Be conservative:
 - **Not collected:** location, contacts, photos, device IDs, analytics, crash
   logs.
 - **Security:** data encrypted in transit; users can request deletion.
-- Privacy policy URL: `https://your-domain.com/privacy/`.
+- Privacy policy URL: use the deployed URL configured in the app.
 
 ## 8. Measuring without spying
 

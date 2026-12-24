@@ -34,6 +34,7 @@ import {
   isContactConfigured,
   isPrivacyPolicyConfigured,
   PRIVACY_POLICY_URL,
+  WEBSITE_URL,
 } from '../config';
 import { clearTurnTraces } from '../logging/traceLogger';
 import { probe, probeFail } from '../logging/probes';
@@ -639,6 +640,14 @@ export default function SettingsScreen() {
             chevron
             onPress={() => navigation.navigate('Browser')}
           />
+          {WEBSITE_URL ? (
+            <ListRow
+              icon="open-outline"
+              title="Website"
+              chevron
+              onPress={() => navigation.navigate('Browser', { url: WEBSITE_URL })}
+            />
+          ) : null}
           {isPrivacyPolicyConfigured() ? (
             <ListRow
               icon="shield-checkmark-outline"

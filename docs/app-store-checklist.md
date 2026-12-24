@@ -76,7 +76,7 @@ This comprehensive checklist details the requirements and best practices for dev
 | No Bitcode | N/A — not used by current Xcode toolchains anyway. |
 | IPv6-only networks | All networking (search providers, model downloads) uses standard HTTPS/fetch — no hardcoded IPv4. |
 | Data Safety section / App Privacy labels | Because chat content, browsing, and search never touch our server (see project-plan.md §7), the declaration is short: sync data as implemented (email, threads, settings, memory) plus search-query sharing — see the privacy policy; match it at submission. |
-| Privacy Policy URL | Implemented as a page (`website/src/app/privacy/page.tsx`); needs the real domain wired into `app/src/config.ts` and both consoles before submission. |
+| Privacy Policy URL | Verify the externally hosted policy in Settings and use the same public URL in both consoles. See `app/.env.example`. |
 | Account deletion (in-app + web) | Shipped: in-app Settings deletion + server `/delete-account` page. Verify both on the release build. |
 | Sensitive permissions | We don't plan to request Location/SMS/Call Log. Camera/mic only if a future feature needs them, each justified individually. |
 | App Tracking Transparency | Not required unless we add ad SDKs or cross-app tracking — currently out of scope, so no ATT prompt needed. |

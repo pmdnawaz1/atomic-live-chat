@@ -16,6 +16,7 @@ build/
 
 # secrets & local env (examples stay tracked)
 .env
+.env.*
 !.env.example
 
 # agent-local settings

@@ -40,7 +40,6 @@ by accident. How to maintain all of it: [`maintenance.md`](maintenance.md).
 | [`../app/src/dev/quality/README.md`](../app/src/dev/quality/README.md) | On-device Quality Lab (debug builds): the checks, the hard-question bench, the report. |
 | [`../server/README.md`](../server/README.md) | Backend: stack choices, layout, run instructions. |
 | [`../server/API_CONTRACT.md`](../server/API_CONTRACT.md) | Exact REST routes, shapes, error codes. Source of truth for client–server work. |
-| [`../website/README.md`](../website/README.md) | Marketing site + privacy policy: develop, build, deploy, post-launch steps. |
 
 ## Code → docs coverage map
 
@@ -72,4 +71,3 @@ is covered by this file plus code comments until it earns its own doc.
 | `app/scripts/analyze/` (device backup → answer-quality report) | analyze README, app/src/dev/quality README |
 | `app/src/dev/quality/` (answer checks, hard-question bench, Quality Lab) | app/src/dev/quality README, app/scripts/eval README |
 | `server/src/` + `server/migrations/` + `server/tests/` | server/README, server/API_CONTRACT.md, backend plan |
-| `website/src/` (home, privacy policy, blog, changelog, waitlist form, SEO routes) | website/README, marketing §5–7 |

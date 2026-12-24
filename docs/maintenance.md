@@ -13,7 +13,7 @@ How the docs in this repo stay correct. The index lives in
   file) is the process.
 - Per-package docs live with their code and keep their tooling names:
   `app/README.md`, `app/scripts/eval/README.md`, `server/README.md`,
-  `server/API_CONTRACT.md`, `website/README.md`. Never move these into `docs/`.
+  `server/API_CONTRACT.md`. Never move these into `docs/`.
 
 ## Where each change gets documented
 
@@ -24,7 +24,7 @@ How the docs in this repo stay correct. The index lives in
 | Asked-vs-built history worth keeping | `gap-ledger.md` — append a dated section, never rewrite old ones |
 | Full docs-vs-code verification pass | New `docs/audits/YYYY-MM-DD-slug.md`, linked from the index |
 | New source area with no doc home | Index coverage map (add a row, even if index-only) |
-| New off-device data flow | Privacy policy **first** (`website/src/app/privacy/page.tsx`), then code |
+| New off-device data flow | Privacy policy **first** (external site), then code |
 | New package, script, or env var | That package's README |
 | Renaming or moving a doc | `git mv`, then update every reference (see below) |
 

@@ -1,14 +1,13 @@
 # Development & runtime architecture
 
-This document is the single place for **how to develop, run, and ship** the three
-parts of this repo (mobile app, accounts/sync server, marketing site), and the
+This document is the single place for **how to develop, run, and ship** the two
+parts of this repo (mobile app, accounts/sync server), and the
 runtime topology they form. It complements:
 
 - [`architecture.md`](architecture.md) — product intent and system map.
 - [`project-plan.md`](project-plan.md) — feature architecture and model catalog.
 - [`android-build.md`](android-build.md) — deep Android toolchain/build notes.
-- [`server/README.md`](../server/README.md), [`app/README.md`](../app/README.md),
-  [`website/README.md`](../website/README.md) — per-package run instructions.
+- [`server/README.md`](../server/README.md), [`app/README.md`](../app/README.md).
 
 ## 1. Runtime topology
 
@@ -22,11 +21,6 @@ runtime topology they form. It complements:
 │  ─ MMKV + SecureStore│ signed │  account deletion      │        │                     │
 └──────────────────────┘        └────────────────────────┘        └─────────────────────┘
           │ no server needed for chat / search / inference / browsing
-          ▼
-┌──────────────────────┐
-│  Website (Next.js)   │  static export — marketing + privacy policy + blog/changelog
-│  shares no code/data │
-└──────────────────────┘
 ```
 
 Runtime rules (locked):
@@ -44,7 +38,7 @@ Runtime rules (locked):
 
 | Component | Required for | Version (per docs) | Notes |
 |---|---|---|---|
-| Node.js | app / server / website | 22+ for app, 22 in CI | `node -v`. JS checks pass on Node 26 in this environment; CI pins 22. |
+| Node.js | app / server | 22+ for app, 22 in CI | `node -v`. JS checks pass on Node 26 in this environment; CI pins 22. |
 | npm | all | bundled with Node | lockfiles are committed (`package-lock.json`). |
 | JDK | Android builds | Temurin 17 | `JAVA_HOME`. Not needed for JS-only work. |
 | Android SDK | Android builds | platforms 35/36, build-tools 35/36, NDK 27, CMake 3.22.1 | `ANDROID_HOME`/`ANDROID_SDK_ROOT`. |
@@ -62,7 +56,6 @@ and proxy handling. JS-only development needs only Node + npm.
 ```text
 app/        Expo dev-client RN app (TS). `npm run typecheck|lint|test`.
 server/     Fastify + Postgres accounts/sync. `npm run typecheck|test|migrate|dev`.
-website/    Next.js static export. `npm test|lint|build`.
 docs/       This folder — start at docs/README.md.
 ```
 
@@ -83,11 +76,6 @@ node node_modules/react-native-executorch/scripts/download-libs.js  # native .so
 cd ../server
 cp .env.example .env   # set DATABASE_URL + JWT_SECRET (>=32 chars)
 npm install --no-audit --no-fund
-
-# Website
-cd ../website
-cp .env.example .env.production.local   # set NEXT_PUBLIC_SITE_URL + CONTACT_EMAIL
-npm install --no-audit --no-fund
 ```
 
 ### 4.2 Daily checks (run in CI)
@@ -98,9 +86,6 @@ cd app && npm run typecheck && npm run lint && npm test -- --ci && npx prettier 
 
 # Server
 cd server && npm run typecheck && npm test
-
-# Website
-cd website && npm test && npm run lint && npm run build
 ```
 
 ### 4.3 Running locally
@@ -112,9 +97,6 @@ cd app && npx expo start
 # Server (needs DATABASE_URL + JWT_SECRET)
 cd server && npm run dev            # or: npm run build && npm start
 cd server && npm run migrate       # apply migrations/*.sql
-
-# Website
-cd website && npm run dev
 ```
 
 ### 4.4 Android build (summary)
@@ -148,7 +130,6 @@ cd app && node scripts/eval/run.mjs
 | Metro bundler | 8081 | `npx expo start` | serves bundle |
 | Accounts/sync server | 3000 (default) | `npm run dev` / Docker | `GET /healthz` |
 | PostgreSQL | 5432 | system service | `psql` |
-| Website dev | 3000 (Next.js default) | `npm run dev` | — |
 
 When a device uses Metro, run `adb reverse tcp:8081 tcp:8081` so the phone
 reaches the host's bundler.
@@ -162,13 +143,9 @@ reaches the host's bundler.
 - `JWT_SECRET` — required, >= 32 chars.
 - `ACCESS_TOKEN_TTL_SECONDS` (default 900), `REFRESH_TOKEN_TTL_DAYS` (default 30).
 
-### Website (`website/.env.production.local`)
-
-- `NEXT_PUBLIC_SITE_URL` — canonical origin, no trailing slash.
-- `NEXT_PUBLIC_CONTACT_EMAIL` — shown on privacy policy.
-- `NEXT_PUBLIC_PLAY_URL` — optional Play Store listing link.
-
 ### App
+
+See [public site settings](../README.md#external-website) for the external website, privacy policy and feedback address.
 
 - `RNET_SKIP_DOWNLOAD=1` — skip ExecuTorch native-binary postinstall (JS checks).
 - `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a` — arm64-only builds.
@@ -180,13 +157,11 @@ reaches the host's bundler.
   weights, SecureStore for provider keys.
 - Server: Postgres (`users`, `refresh_tokens`, `sync_settings`, `memory_notes`,
   `threads`, `share_links`), migrations in `server/migrations/`.
-- Website: none (static export).
 
 ## 8. Deployment / shipping
 
 - Server: `docker build -t app-server .` then run with `DATABASE_URL` +
   `JWT_SECRET`; container runs migrations on start. Or `npm run build && npm start`.
-- Website: `npm run build` produces a static export; deploy the output dir.
 - App: debug APK for device testing (needs Metro), signed release APK or AAB
   (`.aab` for Play Console). See [`android-build.md`](android-build.md) and
   [`app-store-checklist.md`](app-store-checklist.md).
@@ -195,9 +170,8 @@ reaches the host's bundler.
 
 | Target | Commands | Expected |
 |---|---|---|
-| App JS | `npm run typecheck && npm run lint && npm test -- --ci` | 54 suites / 526 tests pass |
+| App JS | `npm run typecheck && npm run lint && npm test -- --ci` | All suites pass |
 | Server | `npm run typecheck && npm test` | 4 suites / 28 tests pass |
-| Website | `npm test && npm run lint && npm run build` | 36 tests pass, static export builds |
 | Android | `gradle assembleDebug` | debug APK produced |
 | Release | `gradle assembleRelease` / `bundleRelease` | signed APK / AAB |
 

@@ -48,7 +48,7 @@ not shipped).
 
 License (open source or not — `app/LICENSE` is still Expo's template),
 pricing, hosted-sync E2EE posture, domain + contact email (placeholders in
-`app/src/config.ts` and `website/.env.example`). See
+`app/.env.example`). See
 [`marketing.md`](marketing.md) §3 and backlog.
 
 ## 2. Architecture
@@ -72,7 +72,6 @@ Chat UI + browser + models + settings
   └─ sync/share ───────── Fastify + Postgres (only when signed in)
 ```
 
-Website (Next.js static) is marketing + privacy policy + blog/changelog.
 It shares no code or data with the app beyond copy accuracy.
 
 ### Per-message pipeline
@@ -103,7 +102,7 @@ Every chat turn runs six steps (`app/src/memory/pipeline.ts`, planned in
 
 Backups are local files, unencrypted, keys/tokens excluded. Logs contain no
 IP, content, or share tokens. Full text in the privacy policy
-(`website/src/app/privacy/page.tsx`) — policy first, then code.
+on the external website — policy first, then code.
 
 ### Tech stack (verified)
 
@@ -115,8 +114,7 @@ IP, content, or share tokens. Full text in the privacy policy
 | Memory | op-sqlite, one file, FTS5 + vec0-or-BLOB, HashEmbedder 256-dim |
 | State | Zustand + MMKV (AES-256) + SecureStore keys |
 | Server | Fastify v5 + Postgres + bcryptjs + JWT access / opaque refresh |
-| Website | Next.js App Router static export, Tailwind v4, no tracking |
-| Tests | jest (app), vitest (server, DB-free), node:test (website), eval harness |
+| Tests | jest (app), vitest (server, DB-free), eval harness |
 
 ## 3. Codebase
 
@@ -128,7 +126,6 @@ Counts verified 2026-11-04. Test counts are `it(`/`test(` matches.
 | `app/scripts/eval` | cases + fixtures + runner + reports | 17 shipped + 13 hard-bench cases | Latest: 92.8% / 89.0% hard (2026-10-27) |
 | `app/scripts/analyze` | runner + device pull | — | Grades device backups with same checks |
 | `server/src` | 15 | 4 suites (DB-free `app.inject`) | + 2 migrations |
-| `website/src` | 32 | 2 suites (copy + routes) | + 8 blog posts + changelog |
 
 ### App modules (`app/src`)
 
@@ -170,12 +167,6 @@ PdfRenderer → page PNGs) used for PDF OCR and the in-app file viewer.
 - `migrations/` — `001_init` (users, refresh_tokens, sync_settings,
   memory_notes, threads, share_links), `002_token_version`.
 - Contract in [`../server/API_CONTRACT.md`](../server/API_CONTRACT.md).
-
-### Website (`website/`)
-
-Home, privacy policy, 8-post blog, changelog, waitlist form (mailto-compose),
-SEO routes (sitemap, robots, manifest with PNG icons, OG image), copy + route
-tests. No cookies, analytics, or third-party requests.
 
 ### Key invariants
 
@@ -231,8 +222,6 @@ iOS build, remote push, social login.
 - App: `npm run typecheck`, `npm run lint`, `npm test -- --ci`,
   `npx prettier --check .` (all in CI).
 - Server: `npm run typecheck`, `npm test` (DB-free).
-- Website: `npm test`, `npm run lint`, `npm run build` (needs
-  `NEXT_PUBLIC_SITE_URL` + `NEXT_PUBLIC_CONTACT_EMAIL`).
 - Eval: `node scripts/eval/run.mjs` against local llama.cpp (LFM2.5 1.2B,
   c2048); Quality Lab on debug builds grades on-device chats with the same
   checks.
