@@ -1,7 +1,7 @@
 # Development & runtime architecture
 
-This document is the single place for **how to develop, run, and ship** the two
-parts of this repo (mobile app, accounts/sync server), and the
+This document is the single place for **how to develop, run, and ship** the three
+parts of this repo (mobile app, accounts/sync server, website), and the
 runtime topology they form. It complements:
 
 - [`architecture.md`](architecture.md) — product intent and system map.
@@ -56,6 +56,7 @@ and proxy handling. JS-only development needs only Node + npm.
 ```text
 app/        Expo dev-client RN app (TS). `npm run typecheck|lint|test`.
 server/     Fastify + Postgres accounts/sync. `npm run typecheck|test|migrate|dev`.
+website/    Next.js site. See website/README.md for build settings.
 docs/       This folder — start at docs/README.md.
 ```
 
@@ -145,7 +146,7 @@ reaches the host's bundler.
 
 ### App
 
-See [public site settings](../README.md#external-website) for the external website, privacy policy and feedback address.
+See [public site settings](../README.md#website) for the website, privacy policy and feedback address.
 
 - `RNET_SKIP_DOWNLOAD=1` — skip ExecuTorch native-binary postinstall (JS checks).
 - `ORG_GRADLE_PROJECT_reactNativeArchitectures=arm64-v8a` — arm64-only builds.

@@ -39,6 +39,7 @@ by accident. How to maintain all of it: [`maintenance.md`](maintenance.md).
 | [`../app/scripts/analyze/README.md`](../app/scripts/analyze/README.md) | Grades a device conversation backup: what failed and which file to change. |
 | [`../app/src/dev/quality/README.md`](../app/src/dev/quality/README.md) | On-device Quality Lab (debug builds): the checks, the hard-question bench, the report. |
 | [`../server/README.md`](../server/README.md) | Backend: stack choices, layout, run instructions. |
+| [Website](../website/README.md) | Local development, production configuration, and deployment. |
 | [`../server/API_CONTRACT.md`](../server/API_CONTRACT.md) | Exact REST routes, shapes, error codes. Source of truth for client–server work. |
 
 ## Code → docs coverage map

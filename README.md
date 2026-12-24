@@ -57,9 +57,11 @@ See the [mobile guide](app/README.md) for Metro and device troubleshooting.
 The [Android build guide](docs/android-build.md) covers signing, standalone APKs,
 and Play Store bundles.
 
-## External website
+## Website
 
-The website is maintained separately. To enable links in Settings, copy
+The [Next.js website](website/README.md) lives in `website/`. It includes the Android download page, feature comparison, FAQ, and privacy policy.
+
+To enable links in the mobile app, copy
 [app/.env.example](app/.env.example) to `app/.env.local` or set these variables
 in the build environment.
 
@@ -101,7 +103,8 @@ Run checks from the package you changed after installing its dependencies.
 | --- | --- |
 | [app/](app/README.md) | `npm run typecheck && npm run lint && npm test -- --ci && npx prettier --check .` |
 | [server/](server/README.md) | `npm run typecheck && npm test` |
+| [website/](website/README.md) | `npm run lint && npm run build && npm test` (requires public website settings) |
 
-[CI](.github/workflows/ci.yml) runs both sets of checks on pushes and pull
+[CI](.github/workflows/ci.yml) runs all three sets of checks on pushes and pull
 requests. For changes to inference or retrieval, include a before-and-after
 example and say which model and device you tested.

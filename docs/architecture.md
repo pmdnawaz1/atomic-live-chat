@@ -102,7 +102,7 @@ Every chat turn runs six steps (`app/src/memory/pipeline.ts`, planned in
 
 Backups are local files, unencrypted, keys/tokens excluded. Logs contain no
 IP, content, or share tokens. Full text in the privacy policy
-on the external website — policy first, then code.
+on the [website](../website/src/app/privacy/page.tsx) — policy first, then code.
 
 ### Tech stack (verified)
 
