@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import release from "./src/lib/release.json";
 import type { NextConfig } from "next";
 
 if (process.env.NODE_ENV === "production") {
@@ -14,7 +17,14 @@ if (process.env.NODE_ENV === "production") {
   }
 }
 
+const apk = `public/downloads/${release.filename}`;
+const mirrored = existsSync(apk);
+if (mirrored && createHash("sha256").update(readFileSync(apk)).digest("hex") !== release.sha256) {
+  throw new Error("Local APK does not match the signed release. Fetch it again before building.");
+}
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_MIRRORED_APK: String(mirrored) },
   output: "standalone",
   trailingSlash: true,
   images: { unoptimized: true },

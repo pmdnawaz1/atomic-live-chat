@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Check, Download } from "lucide-react";
 import { DownloadSection } from "@/components/download-section";
-import { site } from "@/lib/site";
 
 export const metadata: Metadata = {
   alternates: { canonical: "/download/" },
@@ -63,8 +62,7 @@ export default function DownloadPage() {
               <li className="flex items-start gap-3">
                 <Check className="mt-0.5 size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
                 <span>
-                  <strong className="text-foreground">Processor:</strong> ARM64 (aarch64) with
-                  hardware FP16/NEON acceleration.
+                  <strong className="text-foreground">Processor:</strong> ARM64 with a 64-bit Android system (arm64-v8a).
                 </span>
               </li>
             </ul>
@@ -81,7 +79,7 @@ export default function DownloadPage() {
                 <div>
                   <strong className="text-foreground">Install the app</strong>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    {site.playUrl ? "Open Google Play using the button or QR code above." : "Follow the installation instructions in your beta invitation."}
+                    Open the downloaded APK. If Android asks, allow this browser to install apps, then turn that permission back off after installation.
                   </p>
                 </div>
               </li>
@@ -92,8 +90,7 @@ export default function DownloadPage() {
                 <div>
                   <strong className="text-foreground">One-time Model Fetch (Wi-Fi)</strong>
                   <p className="mt-0.5 text-xs text-muted-foreground">
-                    On first launch, the app downloads LFM2.5 1.2B (~800 MB). This takes about 60
-                    seconds on standard home broadband.
+                    Choose a model and keep the app open while it downloads. The default model is about 800 MB.
                   </p>
                 </div>
               </li>

@@ -7,6 +7,10 @@ once or import a compatible GGUF file, then chat without an account or an
 internet connection. Turn on web search to bring in recent information and
 open cited sources in the built-in browser.
 
+[**Download the signed APK (ARM64, 114.2 MB)**](https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.0/atomic-live-chat-1.0.0-arm64-v8a.apk) · [Release notes and checksums](https://github.com/pmdnawaz1/atomic-live-chat/releases/tag/v1.0.0)
+
+Requires Android 7.0+ with a 64-bit ARM operating system. GitHub downloads require repository access while the repository is private. Model weights download separately.
+
 **Status** · Android is the primary development target. iOS still needs device
 testing. PDF extraction currently works on Android only.
 

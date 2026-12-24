@@ -16,16 +16,21 @@ Open http://localhost:3000. Development uses local defaults.
 Copy [.env.example](.env.example) to `.env.production.local` or supply public build variables in your hosting environment.
 
 - `NEXT_PUBLIC_SITE_URL` is the HTTPS origin used for canonical URLs and the sitemap.
-- `NEXT_PUBLIC_CONTACT_EMAIL` is the public inbox for support and Android beta requests.
-- `NEXT_PUBLIC_PLAY_URL` is optional. Set it to the published Google Play listing to enable store links and QR codes. Leave it empty during the invitation phase.
+- `NEXT_PUBLIC_CONTACT_EMAIL` is the public inbox for support.
+- `NEXT_PUBLIC_PLAY_URL` is optional. Set it to a published listing for an additional store link. The main button and QR code always target the signed APK.
 
 These values appear in public pages. Keep credentials out of them. Use the same site origin and email in the [mobile configuration](../README.md#website).
 
 ```sh
+npm run fetch-apk
 npm run lint
 npm run build
 npm test
 ```
+
+The fetch step uses the authenticated GitHub CLI to download the APK specified in [release.json](src/lib/release.json). In CI, pass a read-only `GH_TOKEN` to that step alone. The script verifies the SHA-256 digest and writes the APK to the ignored `public/downloads/` directory. The site checks the digest again at build time. Package that directory with your deployment to offer the APK without GitHub sign-in. The host must accept a 115 MB static file. Without the file, buttons link to GitHub and indicate that repository access is required.
+
+For a new release, update the version, file name, decimal MB size, and SHA-256 in the manifest after publishing the asset. Start with a clean downloads directory so old versions are not deployed.
 
 Tests read the rendered HTML from the production build. For standalone Node hosting, package the public and static assets with the generated server.
 

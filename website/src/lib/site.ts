@@ -1,3 +1,5 @@
+import release from "./release.json";
+
 /**
  * One place for everything the pages say about the product and where it
  * lives. Set the env vars in `.env.production` (see README).
@@ -19,12 +21,18 @@ export function absoluteUrl(path = "/"): string {
   return `${site.url}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-export function downloadCta(): { href: string; label: string; external: boolean } {
-  return site.playUrl
-    ? { href: site.playUrl, label: "Get it on Google Play", external: true }
-    : {
-        href: `mailto:${site.contactEmail}?subject=${encodeURIComponent("Android beta")}`,
-        label: "Request beta access",
-        external: false,
-      };
+const repo = "https://github.com/pmdnawaz1/atomic-live-chat/releases";
+const mirrored = process.env.NEXT_PUBLIC_MIRRORED_APK === "true";
+
+export const apk = {
+  ...release,
+  mirrored,
+  release: `${repo}/tag/v${release.version}`,
+  url: mirrored
+    ? absoluteUrl(`/downloads/${release.filename}`)
+    : `${repo}/download/v${release.version}/${release.filename}`,
+};
+
+export function downloadCta() {
+  return { href: apk.url, label: "Download APK", external: !mirrored };
 }

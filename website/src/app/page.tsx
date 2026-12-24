@@ -25,7 +25,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { faq } from "@/lib/faq";
-import { absoluteUrl, downloadCta, site } from "@/lib/site";
+import { absoluteUrl, apk, downloadCta, site } from "@/lib/site";
 
 export default function Home() {
   const cta = downloadCta();
@@ -44,7 +44,8 @@ export default function Home() {
             description: site.description,
             url: site.url,
             image: absoluteUrl("/opengraph-image"),
-            ...(site.playUrl ? { installUrl: site.playUrl } : {}),
+            downloadUrl: apk.url,
+            softwareVersion: apk.version,
             featureList: [
               "Runs on your phone, works offline",
               "Live web search with sources, straight from your phone",
@@ -87,11 +88,12 @@ export default function Home() {
               </a>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-12 rounded-full px-6 text-base transition-all duration-200 hover:-translate-y-0.5">
-              <Link href={site.playUrl ? "#download" : "/features/"}>{site.playUrl ? "Scan QR to install" : "Explore features"}</Link>
+              <Link href="#download">Download details</Link>
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            No sign-up. The AI model is a one-time download of about 800 MB.
+            Android 7+ · ARM64 · {apk.size} MB · v{apk.version}
+            {!apk.mirrored && " · GitHub repository access required"}
           </p>
         </div>
         <div className="animate-fade-up animation-delay-200">
