@@ -10,14 +10,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/pmdnawaz1/atomic-live-chat/releases/tag/v1.0.0"><img alt="Release 1.0.0" src="https://img.shields.io/badge/release-v1.0.0-0369a1"></a>
+  <a href="https://github.com/pmdnawaz1/atomic-live-chat/releases/tag/v1.0.1"><img alt="Release 1.0.1" src="https://img.shields.io/badge/release-v1.0.1-0369a1"></a>
   <a href="#install-on-android"><img alt="Android 7.0 and later, ARM64" src="https://img.shields.io/badge/Android-7.0%2B%20%C2%B7%20ARM64-166534?logo=android&amp;logoColor=white"></a>
   <a href="#choose-a-model"><img alt="Models from the catalog or GGUF files" src="https://img.shields.io/badge/models-catalog%20%2B%20GGUF-334155"></a>
   <a href="https://github.com/pmdnawaz1/atomic-live-chat/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/pmdnawaz1/atomic-live-chat/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.0/atomic-live-chat-1.0.0-arm64-v8a.apk"><strong>Download APK · 114.2 MB</strong></a>
+  <a href="https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.1/atomic-live-chat-1.0.1-arm64-v8a.apk"><strong>Download APK · 113.9 MB</strong></a>
   &nbsp; · &nbsp; <a href="#choose-a-model">Models</a>
   &nbsp; · &nbsp; <a href="#privacy">Privacy</a>
   &nbsp; · &nbsp; <a href="#build-from-source">Build</a>
@@ -26,13 +26,13 @@
 
 ## Install on Android
 
-1. Download the [signed APK](https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.0/atomic-live-chat-1.0.0-arm64-v8a.apk) on a phone running **64-bit ARM Android 7.0 or later**. You can verify the file against [SHA256SUMS](https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.0/SHA256SUMS).
+1. Download the [signed APK](https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.1/atomic-live-chat-1.0.1-arm64-v8a.apk) on a phone running **64-bit ARM Android 7.0 or later**. You can verify the file against [SHA256SUMS](https://github.com/pmdnawaz1/atomic-live-chat/releases/download/v1.0.1/SHA256SUMS).
 2. Open the APK. If Android prompts you, allow installation from your browser for this install, then turn the permission back off.
 3. Choose a model over Wi-Fi and keep the app open until the download finishes, or import a compatible GGUF file. Model weights are separate from the APK.
 
 You can now chat in airplane mode without an account. GitHub downloads require repository access while the project is private.
 
-[Release notes](https://github.com/pmdnawaz1/atomic-live-chat/releases/tag/v1.0.0) · [All releases](https://github.com/pmdnawaz1/atomic-live-chat/releases)
+[Release notes](https://github.com/pmdnawaz1/atomic-live-chat/releases/tag/v1.0.1) · [All releases](https://github.com/pmdnawaz1/atomic-live-chat/releases)
 
 ## Try it
 

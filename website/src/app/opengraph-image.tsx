@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { ImageResponse } from "next/og";
 import { site } from "@/lib/site";
 
@@ -8,7 +9,8 @@ export const alt = `${site.name}: ${site.tagline}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-export default function OpengraphImage() {
+export default async function OpengraphImage() {
+  const logo = await readFile("public/icon-192.png", "base64");
   return new ImageResponse(
     (
       <div
@@ -27,27 +29,8 @@ export default function OpengraphImage() {
         {/* Brand Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 18, fontSize: 32, fontWeight: 700 }}>
-            <div
-              style={{
-                width: 58,
-                height: 58,
-                borderRadius: 16,
-                background: "#0284c7",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "#ffffff",
-              }}
-            >
-              <svg width="34" height="34" viewBox="0 0 32 32" fill="none">
-                <path
-                  d="M16 3L26 7.5V15C26 21.2 21.7 26.8 16 29C10.3 26.8 6 21.2 6 15V7.5L16 3Z"
-                  stroke="#ffffff"
-                  strokeWidth="2.5"
-                />
-                <circle cx="16" cy="15.5" r="3.2" fill="#ffffff" />
-              </svg>
-            </div>
+            {/* Satori embeds the image bytes in the generated social preview. */}
+            <img src={`data:image/png;base64,${logo}`} width={58} height={58} alt="" />
             {site.name}
           </div>
 

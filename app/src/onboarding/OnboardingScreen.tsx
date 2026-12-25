@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import * as Haptics from 'expo-haptics';
@@ -41,9 +41,7 @@ export default function OnboardingScreen() {
       edges={['top', 'bottom']}
     >
       <View style={styles.body}>
-        <View style={[styles.logo, { backgroundColor: theme.accent }]}>
-          <Icon name="sparkles" size={28} color={theme.textOnAccent} />
-        </View>
+        <Image source={require('../../assets/logo.png')} style={styles.logo} accessible={false} />
         <Text style={[styles.header, { color: theme.text }]}>Atomic Live Chat</Text>
         <Text style={[styles.sub, { color: theme.textMuted }]}>
           A private assistant that lives on your phone.
@@ -88,9 +86,6 @@ const styles = StyleSheet.create({
   logo: {
     width: 56,
     height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
     marginBottom: 20,
   },
   header: { fontSize: 30, fontWeight: '700' },

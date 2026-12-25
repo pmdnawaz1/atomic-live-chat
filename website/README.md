@@ -41,3 +41,7 @@ node .next/standalone/server.js
 ```
 
 Verify `/privacy/`, `/download/`, and `/sitemap.xml` on the deployed domain. Rebuild after changing public settings.
+
+## Logo and splash artwork
+
+The [shield SVG](src/app/icon.svg) is the shared source for the root README, site header, footer, and favicon. Run `npm run brand` from this directory after editing it. Commit the generated website icons and [mobile assets](../app/assets/) together. Android controls the adaptive icon mask and notification tint. Rebuild the native app to apply launcher and splash changes.

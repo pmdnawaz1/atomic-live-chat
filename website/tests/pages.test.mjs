@@ -25,3 +25,18 @@ for (const page of ["index", "features", "compare", "download", "faq", "privacy"
     }
   });
 }
+
+test("header, footer and install icons use the README shield", async () => {
+  const source = await readFile("src/app/icon.svg");
+  assert.deepEqual(await readFile(".next/server/app/icon.svg.body"), source);
+  const page = await readFile(".next/server/app/index.html", "utf8");
+  for (const tag of ["header", "footer"]) {
+    const region = page.split(`<${tag}`)[1].split(`</${tag}>`)[0];
+    assert.match(region, /<img [^>]*src="\/icon\.svg"/);
+  }
+  const manifest = JSON.parse(await readFile(".next/server/app/manifest.webmanifest.body", "utf8"));
+  for (const icon of manifest.icons) {
+    if (icon.src !== "/icon.svg") await access(`public${icon.src}`);
+  }
+  assert.ok(manifest.icons.some((icon) => icon.purpose === "maskable"));
+});
